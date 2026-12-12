@@ -99,33 +99,12 @@ def transform_semantic_target(coeff_3dmm, frame_index, semantic_radius):
 
 def gen_camera_pose(camera_degree_list, frame_num, batch_size):
 
-    new_degree_list = [] 
-    if len(camera_degree_list) == 1:
-        for _ in range(frame_num):
-            new_degree_list.append(camera_degree_list[0]) 
-        remainder = frame_num%batch_size
-        if remainder!=0:
-            for _ in range(batch_size-remainder):
-                new_degree_list.append(new_degree_list[-1])
-        new_degree_np = np.array(new_degree_list).reshape(batch_size, -1) 
-        return new_degree_np
-
-    degree_sum = 0.
-    for i, degree in enumerate(camera_degree_list[1:]):
-        degree_sum += abs(degree-camera_degree_list[i])
-    
-    degree_per_frame = degree_sum/(frame_num-1)
-    for i, degree in enumerate(camera_degree_list[1:]):
-        degree_last = camera_degree_list[i]
-        degree_step = degree_per_frame * abs(degree-degree_last)/(degree-degree_last)
-        new_degree_list =  new_degree_list + list(np.arange(degree_last, degree, degree_step))
-    if len(new_degree_list) > frame_num:
-        new_degree_list = new_degree_list[:frame_num]
-    elif len(new_degree_list) < frame_num:
-        for _ in range(frame_num-len(new_degree_list)):
-            new_degree_list.append(new_degree_list[-1])
-    print(len(new_degree_list))
-    print(frame_num)
+    # Interpolate along cumulative angular travel, skipping stationary segments.
+    angles = np.asarray(camera_degree_list, dtype=float)
+    distances = np.concatenate(([0.0], np.cumsum(np.abs(np.diff(angles)))))
+    moving = np.concatenate(([True], np.diff(distances) > 0))
+    positions = np.linspace(0, distances[-1], frame_num)
+    new_degree_list = np.interp(positions, distances[moving], angles[moving]).tolist()
 
     remainder = frame_num%batch_size
     if remainder!=0:
