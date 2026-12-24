@@ -153,8 +153,8 @@ A video tutorial in chinese is available [here](https://www.bilibili.com/video/B
 1. Install [Python 3.8](https://www.python.org/downloads/windows/) and check "Add Python to PATH".
 2. Install [git](https://git-scm.com/download/win) manually or using [Scoop](https://scoop.sh/): `scoop install git`.
 3. Install `ffmpeg`, following [this tutorial](https://www.wikihow.com/Install-FFmpeg-on-Windows) or using [scoop](https://scoop.sh/): `scoop install ffmpeg`.
-4. Download the SadTalker repository by running `git clone https://github.com/Winfredy/SadTalker.git`.
-5. Download the checkpoints and gfpgan models in the [downloads section](#2-download-models).
+4. Download the SadTalker repository by running `git clone https://github.com/OpenTalker/SadTalker.git`.
+5. In PowerShell, run `cd SadTalker` and then `.\scripts\download_models.ps1`. This downloads the standard 256 and 512 models, both mapping networks and the face alignment and detection weights. The script verifies SHA-256 and stops on a mismatched existing file. Optional enhancement and PIRender weights are separate. See [model downloads](#2-download-models) for manual installation.
 6. Run `start.bat` from Windows Explorer as normal, non-administrator, user, and a Gradio-powered WebUI demo will be started.
 
 ### macOS
@@ -253,6 +253,10 @@ You can also start it more easily:
 
 
 ### CLI usage
+
+Add `--profile` to print stage and cumulative wall-clock times for a CLI run, from model loading through saving the video. These are host timings, so asynchronous device work may finish in a later stage.
+
+For a centered illustration where face detection fails, try `--preprocess full`. If no landmarks are found on the source image, this mode warns and uses the entire frame. Alignment and facial motion may be inaccurate. The default crop mode still requires a detectable face.
 
 ##### Animating a portrait image from default config:
 ```bash
