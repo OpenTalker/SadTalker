@@ -33,9 +33,9 @@ class DenseMotionNetwork(nn.Module):
 
     def create_sparse_motions(self, feature, kp_driving, kp_source):
         bs, _, d, h, w = feature.shape
-        identity_grid = make_coordinate_grid((d, h, w), type=kp_source['value'].type())
+        identity_grid = make_coordinate_grid((d, h, w), type=kp_source['value'])
         identity_grid = identity_grid.view(1, 1, d, h, w, 3)
-        coordinate_grid = identity_grid - kp_driving['value'].view(bs, self.num_kp, 1, 1, 1, 3).to(identity_grid.device)
+        coordinate_grid = identity_grid - kp_driving['value'].view(bs, self.num_kp, 1, 1, 1, 3)
 
         # if 'jacobian' in kp_driving:
         if 'jacobian' in kp_driving and kp_driving['jacobian'] is not None:
@@ -46,8 +46,7 @@ class DenseMotionNetwork(nn.Module):
             coordinate_grid = coordinate_grid.squeeze(-1)
 
 
-        driving_to_source = (coordinate_grid +
-                             kp_source['value'].view(bs, self.num_kp, 1, 1, 1, 3).to(coordinate_grid.device))    # (bs, num_kp, d, h, w, 3)
+        driving_to_source = coordinate_grid + kp_source['value'].view(bs, self.num_kp, 1, 1, 1, 3)    # (bs, num_kp, d, h, w, 3)
 
         #adding background feature
         identity_grid = identity_grid.repeat(bs, 1, 1, 1, 1, 1)
@@ -73,7 +72,7 @@ class DenseMotionNetwork(nn.Module):
         heatmap = gaussian_driving - gaussian_source
 
         # adding background feature
-        zeros = torch.zeros(heatmap.shape[0], 1, spatial_size[0], spatial_size[1], spatial_size[2]).type(heatmap.type())
+        zeros = torch.zeros(heatmap.shape[0], 1, spatial_size[0], spatial_size[1], spatial_size[2], dtype=heatmap.dtype, device=heatmap.device)
         heatmap = torch.cat([zeros, heatmap], dim=1)
         heatmap = heatmap.unsqueeze(2)         # (bs, num_kp+1, 1, d, h, w)
         return heatmap
@@ -91,7 +90,7 @@ class DenseMotionNetwork(nn.Module):
 
         heatmap = self.create_heatmap_representations(deformed_feature, kp_driving, kp_source)
 
-        input_ = torch.cat([heatmap.to(deformed_feature.device), deformed_feature], dim=2)
+        input_ = torch.cat([heatmap, deformed_feature], dim=2)
         input_ = input_.view(bs, -1, d, h, w)
 
         # input = deformed_feature.view(bs, -1, d, h, w)      # (bs, num_kp+1 * c, d, h, w)
@@ -105,7 +104,7 @@ class DenseMotionNetwork(nn.Module):
         mask = mask.unsqueeze(2)                                   # (bs, num_kp+1, 1, d, h, w)
 
         zeros_mask = torch.zeros_like(mask)
-        mask = torch.where(mask < 1e-3, zeros_mask, mask).to(sparse_motion.device)
+        mask = torch.where(mask < 1e-3, zeros_mask, mask)
 
         sparse_motion = sparse_motion.permute(0, 1, 5, 2, 3, 4)    # (bs, num_kp+1, 3, d, h, w)
         deformation = (sparse_motion * mask).sum(dim=1)            # (bs, 3, d, h, w)
