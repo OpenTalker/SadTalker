@@ -50,8 +50,14 @@ def sadtalker_demo(checkpoint_path='checkpoints', config_path='src/config', warp
                             tts_talker = TTSTalker()
                             with gr.Column(variant='panel'):
                                 input_text = gr.Textbox(label="Generating audio from text", lines=5, placeholder="please enter some text here, we genreate the audio from text using @Coqui.ai TTS.")
+                                reference = gr.Audio(label="Optional TTS reference (use a voice you have permission to use)",
+                                                     sources=["upload"], type="filepath")
+
+                                def synthesize(text, recording):
+                                    return tts_talker.test(text, reference_audio=recording)
+
                                 tts = gr.Button('Generate audio',elem_id="sadtalker_audio_generate", variant='primary')
-                                tts.click(fn=tts_talker.test, inputs=[input_text], outputs=[driven_audio])
+                                tts.click(fn=synthesize, inputs=[input_text, reference], outputs=[driven_audio])
                             
             with gr.Column(variant='panel'): 
                 with gr.Tabs(elem_id="sadtalker_checkbox"):
