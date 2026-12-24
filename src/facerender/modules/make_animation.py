@@ -102,7 +102,7 @@ def keypoint_transformation(kp_canonical, he, wo_exp=False):
 def make_animation(source_image, source_semantics, target_semantics,
                             generator, kp_detector, he_estimator, mapping, 
                             yaw_c_seq=None, pitch_c_seq=None, roll_c_seq=None,
-                            use_exp=True, use_half=False):
+                            use_exp=True, use_half=False, emit=None):
     with torch.no_grad():
         predictions = []
         generator = generator.half() if use_half else generator
@@ -132,16 +132,12 @@ def make_animation(source_image, source_semantics, target_semantics,
             if use_half:
                 kp_norm = {k: v.half() for k, v in kp_norm.items()}
             out = generator(source_image, kp_source=kp_source, kp_driving=kp_norm)
-            '''
-            source_image_new = out['prediction'].squeeze(1)
-            kp_canonical_new =  kp_detector(source_image_new)
-            he_source_new = he_estimator(source_image_new) 
-            kp_source_new = keypoint_transformation(kp_canonical_new, he_source_new, wo_exp=True)
-            kp_driving_new = keypoint_transformation(kp_canonical_new, he_driving, wo_exp=True)
-            out = generator(source_image_new, kp_source=kp_source_new, kp_driving=kp_driving_new)
-            '''
-            predictions.append(out['prediction'])
-        predictions_ts = torch.stack(predictions, dim=1)
+            if emit is None:
+                predictions.append(out['prediction'])
+            else:
+                emit(out['prediction'])
+            del out
+        predictions_ts = torch.stack(predictions, dim=1) if emit is None else None
     return predictions_ts
 
 class AnimateModel(torch.nn.Module):

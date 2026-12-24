@@ -125,7 +125,9 @@ class Regression(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             dest = Path(d) / 'model.bin'
             assets = [(str(dest), 4, 'https://example.invalid/model.bin')]
-            with patch.object(quickstart, 'ASSETS', assets):
+            import hashlib
+            hashes = {str(dest): hashlib.sha256(b'1234').hexdigest()}
+            with patch.object(quickstart, 'ASSETS', assets), patch.dict(quickstart.SHA256, hashes):
                 self.assertEqual(len(quickstart.missing()), 1)
                 dest.write_bytes(b'1234')
                 self.assertEqual(quickstart.missing(), [])

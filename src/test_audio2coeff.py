@@ -87,12 +87,12 @@ class Audio2Coeff():
             pose_pred = results_dict_pose['pose_pred']                        #bs T 6
 
             pose_len = pose_pred.shape[1]
-            if pose_len<13: 
-                pose_len = int((pose_len-1)/2)*2+1
-                pose_pred = torch.Tensor(savgol_filter(np.array(pose_pred.cpu()), pose_len, 2, axis=1)).to(self.device)
-            else:
-                pose_pred = torch.Tensor(savgol_filter(np.array(pose_pred.cpu()), 13, 2, axis=1)).to(self.device) 
-            
+            # A quadratic fit needs at least three points.
+            if pose_len >= 3:
+                window = min(13, pose_len if pose_len % 2 else pose_len - 1)
+                smoothed = savgol_filter(pose_pred.cpu().numpy(), window, 2, axis=1)
+                pose_pred = torch.as_tensor(smoothed, device=self.device, dtype=pose_pred.dtype)
+
             coeffs_pred = torch.cat((exp_pred, pose_pred), dim=-1)            #bs T 70
 
             coeffs_pred_numpy = coeffs_pred[0].clone().detach().cpu().numpy() 

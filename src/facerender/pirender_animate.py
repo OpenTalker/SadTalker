@@ -18,7 +18,7 @@ class PIRender(AnimateFromCoeff):
         self.net.to(device).eval()
 
     @torch.no_grad()
-    def predict(self, x, source_image, source_semantics, target_semantics):
+    def predict(self, x, source_image, source_semantics, target_semantics, emit=None):
         # The trained mapping network consumes crop parameters in 256 coordinates.
         ratio = source_image.shape[-1] / 256.0
         semantics = target_semantics.clone()
@@ -39,5 +39,11 @@ class PIRender(AnimateFromCoeff):
                 flow = self.net.warpping_net(low, desc)['flow_field']
                 warped = warp_image(image, convert_flow_to_deformation(flow))
                 frame = self.net.editing_net(image, warped, desc)
-            frames.append(frame)
+            if emit is None:
+                frames.append(frame)
+            else:
+                emit((frame + 1) / 2)
+            del frame
+        if emit is not None:
+            return
         return (torch.stack(frames, dim=1) + 1) / 2
