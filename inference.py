@@ -6,6 +6,7 @@ os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 
 import torch
 import tempfile
+from src.utils.runtime import select_device
 from src.utils.result_path import output_path, publish_video
 import sys
 from argparse import ArgumentParser
@@ -54,7 +55,7 @@ def render(args, save_dir, target):
 
     current_root_path = os.path.split(sys.argv[0])[0]
 
-    sadtalker_paths = init_path(args.checkpoint_dir, os.path.join(current_root_path, 'src/config'), args.size, args.old_version, args.preprocess)
+    sadtalker_paths = init_path(args.checkpoint_dir, os.path.join(current_root_path, 'src/config'), args.size, args.old_version, args.preprocess, renderer=args.facerender)
 
     #init model
     preprocess_model = CropAndExtract(sadtalker_paths, device)
@@ -131,10 +132,10 @@ if __name__ == '__main__':
     parser.add_argument("--source_image", default='./examples/source_image/full_body_1.png', help="path to source image")
     parser.add_argument("--ref_eyeblink", default=None, help="path to reference video providing eye blinking")
     parser.add_argument("--ref_pose", default=None, help="path to reference video providing pose")
-    parser.add_argument("--checkpoint_dir", default='./checkpoints', help="path to output")
+    parser.add_argument("--checkpoint_dir", default='./checkpoints', help="model checkpoint directory")
     parser.add_argument("--result_name", help="MP4 filename inside result_dir (default: timestamp, no overwrite)")
     parser.add_argument("--result_dir", default='./results', help="path to output")
-    parser.add_argument("--pose_style", type=int, default=0,  help="input pose style from [0, 46)")
+    parser.add_argument("--pose_style", type=int, choices=range(46), metavar="0-45", default=0, help="pose style (0 to 45)")
     parser.add_argument("--facerender", choices=["facevid2vid", "pirender"], default="facevid2vid")
     parser.add_argument("--profile", action="store_true", help="Print wall-clock stage and elapsed times")
     parser.add_argument("--half", action="store_true", help="Experimental mixed precision for FaceVid2Vid")
@@ -170,14 +171,7 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
 
-    if args.cpu:
-        args.device = "cpu"
-    elif torch.backends.mps.is_available():
-        args.device = "mps"
-    elif torch.cuda.is_available():
-        args.device = "cuda"
-    else:
-        args.device = "cpu"
+    args.device = select_device(args.cpu)
 
     if args.facerender == "pirender" and args.size not in (256, 512):
         parser.error("PIRender supports --size 256 or 512")
