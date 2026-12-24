@@ -262,6 +262,18 @@ python inference.py --driven_audio <audio.wav> \
 ```
 The results will be saved in `results/$SOME_TIMESTAMP/*.mp4`.
 
+#### Optional CLI rendering modes
+
+FaceVid2Vid in full precision remains the default. With the Python 3.11 environment and the standard SadTalker models installed, choose one of these options:
+
+- Add `--half` to run the FaceVid2Vid generator in half precision on MPS or CUDA. Other stages keep full precision. Omit the flag if the output is unstable.
+- Add `--facerender pirender` for faster previews. Download the [PIRender face checkpoint](https://drive.google.com/file/d/1-0xOf6g58OmtKtEWJlU3VlnfRqPN9Uq7/view) from [PIRender](https://github.com/RenYurui/PIRender#inference) and extract `epoch_00190_iteration_000400000_checkpoint.pt` directly into `checkpoints/`. Use `--size 256` or `--size 512`. At 512 the model estimates motion at 256 and warps and refines the 512 image. Expressions may differ and artifacts can appear around the teeth. This mode does not support `--half`.
+
+```bash
+python inference.py --source_image examples/source_image/happy1.png --driven_audio examples/driven_audio/bus_chinese.wav --size 512 --half
+python inference.py --source_image examples/source_image/happy1.png --driven_audio examples/driven_audio/bus_chinese.wav --size 256 --facerender pirender
+```
+
 ##### Full body/image Generation:
 
 Using `--still` to generate a natural full body video. You can add `enhancer` to improve the quality of the generated video. 

@@ -50,7 +50,11 @@ def render(args, save_dir, target):
 
     audio_to_coeff = Audio2Coeff(sadtalker_paths,  device)
     
-    animate_from_coeff = AnimateFromCoeff(sadtalker_paths, device)
+    if args.facerender == "pirender":
+        from src.facerender.pirender_animate import PIRender
+        animate_from_coeff = PIRender(sadtalker_paths, device)
+    else:
+        animate_from_coeff = AnimateFromCoeff(sadtalker_paths, device, half=args.half)
 
     #crop image and extract 3dmm from image
     first_frame_dir = os.path.join(save_dir, 'first_frame_dir')
@@ -95,7 +99,7 @@ def render(args, save_dir, target):
     #coeff2video
     data = get_facerender_data(coeff_path, crop_pic_path, first_coeff_path, audio_path, 
                                 batch_size, input_yaw_list, input_pitch_list, input_roll_list,
-                                expression_scale=args.expression_scale, still_mode=args.still, preprocess=args.preprocess, size=args.size)
+                                expression_scale=args.expression_scale, still_mode=args.still, preprocess=args.preprocess, size=args.size, facemodel=args.facerender)
     
     result = animate_from_coeff.generate(data, save_dir, pic_path, crop_info, \
                                 enhancer=args.enhancer, background_enhancer=args.background_enhancer, preprocess=args.preprocess, img_size=args.size)
@@ -115,6 +119,8 @@ if __name__ == '__main__':
     parser.add_argument("--result_name", help="MP4 filename inside result_dir (default: timestamp, no overwrite)")
     parser.add_argument("--result_dir", default='./results', help="path to output")
     parser.add_argument("--pose_style", type=int, default=0,  help="input pose style from [0, 46)")
+    parser.add_argument("--facerender", choices=["facevid2vid", "pirender"], default="facevid2vid")
+    parser.add_argument("--half", action="store_true", help="Experimental mixed precision for FaceVid2Vid")
     parser.add_argument("--batch_size", type=int, default=2,  help="the batch size of facerender")
     parser.add_argument("--size", type=int, default=256,  help="the image size of the facerender")
     parser.add_argument("--expression_scale", type=float, default=1.,  help="A larger value will make the expression motion stronger.")
@@ -156,6 +162,10 @@ if __name__ == '__main__':
     else:
         args.device = "cpu"
 
+    if args.facerender == "pirender" and args.size not in (256, 512):
+        parser.error("PIRender supports --size 256 or 512")
+    if args.half and (args.facerender != "facevid2vid" or args.device == "cpu"):
+        parser.error("--half requires FaceVid2Vid on MPS or CUDA")
     print(f"Using device: {args.device}")
 
     main(args)
