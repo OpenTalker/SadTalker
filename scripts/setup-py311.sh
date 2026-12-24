@@ -33,5 +33,5 @@ uv build --wheel --no-build-isolation -p "$py" "$tmp/basicsr.zip" -o "$tmp/wheel
 uv pip install -p "$py" \
     "$tmp"/wheels/basicsr-*.whl -r requirements-py311.txt
 uv pip check -p "$py"
-GRADIO_ANALYTICS_ENABLED=False "$py" -m unittest discover -s tests -v
+PYTORCH_ENABLE_MPS_FALLBACK=1 GRADIO_ANALYTICS_ENABLED=False "$py" -m unittest discover -s tests -v
 shasum -a 256 requirements-py311.txt scripts/setup-py311.sh > "$venv/.ready"

@@ -89,7 +89,10 @@ class CropAndExtract():
                 if source_image_flag:
                     break
 
-        x_full_frames= [cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)  for frame in full_frames] 
+            video_stream.release()
+        if not full_frames or full_frames[0] is None:
+            raise ValueError("No readable frames in the input image or video.")
+        x_full_frames = [cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) for frame in full_frames]
 
         #### crop images as the 
         if 'crop' in crop_or_resize.lower(): # default crop
@@ -112,10 +115,9 @@ class CropAndExtract():
             oy1, oy2, ox1, ox2 = 0, x_full_frames[0].shape[0], 0, x_full_frames[0].shape[1] 
             crop_info = ((ox2 - ox1, oy2 - oy1), None, None)
 
+        if any(frame.size == 0 for frame in x_full_frames):
+            raise ValueError("Empty face crop. Try a clear, centered portrait or reference video.")
         frames_pil = [Image.fromarray(cv2.resize(frame,(pic_size, pic_size))) for frame in x_full_frames]
-        if len(frames_pil) == 0:
-            print('No face is detected in the input file')
-            return None, None
 
         # save crop info
         for frame in frames_pil:

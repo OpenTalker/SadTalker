@@ -7,6 +7,7 @@ os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 import torch
 import tempfile
 from src.utils.runtime import select_device
+from src.utils.videoio import prepare_audio
 from src.utils.result_path import output_path, publish_video
 import sys
 from argparse import ArgumentParser
@@ -43,7 +44,7 @@ def render(args, save_dir, target):
             previous = now
 
     pic_path = args.source_image
-    audio_path = args.driven_audio
+    audio_path = prepare_audio(args.driven_audio, save_dir)
     pose_style = args.pose_style
     device = args.device
     batch_size = args.batch_size

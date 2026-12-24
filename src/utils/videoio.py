@@ -1,10 +1,44 @@
 import shutil
+import wave
+from pathlib import Path
 import subprocess
 import tempfile
 
 import os
 
 import cv2
+
+def prepare_audio(source, work_dir):
+    """Keep ordinary PCM WAVs intact and normalize other inputs before inference."""
+    source = Path(source).resolve()
+    if source.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(source), "rb") as audio:
+                if audio.getsampwidth() == 2 and audio.getnchannels() in (1, 2):
+                    if audio.getnframes() * 25 < audio.getframerate():
+                        raise ValueError("Audio must contain at least one video frame (40 ms).")
+                    return str(source)
+        except (wave.Error, EOFError):
+            # Float WAV and other formats unsupported by wave go through FFmpeg.
+            pass
+    folder = Path(tempfile.mkdtemp(prefix="audio-", dir=work_dir))
+    dest = folder / (source.stem + ".wav")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(source),
+             "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dest)],
+            check=True, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        with wave.open(str(dest), "rb") as audio:
+            if audio.getnframes() < 640:
+                raise ValueError("Audio must contain at least one video frame (40 ms).")
+    except subprocess.CalledProcessError as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise ValueError("Cannot decode audio. Choose a file with a readable audio track.") from exc
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return str(dest)
+
 
 def load_video_to_cv2(input_path):
     video_stream = cv2.VideoCapture(input_path)
