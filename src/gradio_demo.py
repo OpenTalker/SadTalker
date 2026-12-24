@@ -1,3 +1,4 @@
+import subprocess
 import torch, uuid
 import os, sys, shutil
 from src.utils.preprocess import CropAndExtract
@@ -85,8 +86,8 @@ class SadTalker():
             audio_path = os.path.join(save_dir, ref_video_videoname+'.wav')
             print('new audiopath:',audio_path)
             # if ref_video contains audio, set the audio from ref_video.
-            cmd = r"ffmpeg -y -hide_banner -loglevel error -i %s %s"%(ref_video, audio_path)
-            os.system(cmd)        
+            subprocess.run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+                            '-i', ref_video, audio_path], check=True)
 
         os.makedirs(save_dir, exist_ok=True)
         

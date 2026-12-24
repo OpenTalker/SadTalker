@@ -84,6 +84,24 @@ If you have any problems, please read our [FAQs](docs/FAQ.md) before opening an 
 
 ## 1. Installation.
 
+### Python 3.11 on Apple Silicon and Linux x86-64
+
+Double-click **Start.command** on macOS or run `bash Start.command` on Linux.
+The first launch sets up an isolated environment and opens a local browser tab.
+The first generation downloads about 1.18 GB of release assets, plus any missing
+detector weights. Existing release files are checked by size, not by checksum.
+For setup and tests alone, run `bash scripts/setup-py311.sh`. Prerequisites include
+[uv](https://docs.astral.sh/uv/), FFmpeg (including ffprobe) and a C++ toolchain installed.
+On Linux, the lock includes CUDA 12.8 dependencies. Only dependency resolution
+has been checked on Linux. Use a compatible NVIDIA driver for GPU inference.
+This creates `.venv-py311`, builds BasicSR from a pinned upstream revision,
+checks the dependency set and runs CPU smoke tests without model weights.
+Use `source .venv-py311/bin/activate` before running inference.
+The tests do not validate pretrained checkpoints, rendering quality or GPU support.
+Keep this environment separate from the older installation below.
+Coqui TTS is optional. The demo supports uploaded audio without it.
+
+
 Community tutorials: [中文Windows教程 (Chinese Windows tutorial)](https://www.bilibili.com/video/BV1Dc411W7V6/) | [日本語コース (Japanese tutorial)](https://br-d.fanbox.cc/posts/5685086).
 
 ### Linux/Unix
@@ -206,7 +224,7 @@ Please read our document on [best practices and configuration tips](docs/best_pr
 **Local gradio demo (recommanded)**: A Gradio instance similar to our [Hugging Face demo](https://huggingface.co/spaces/vinthony/SadTalker) can be run locally:
 
 ```bash
-## you need manually install TTS(https://github.com/coqui-ai/TTS) via `pip install tts` in advanced.
+# Optional text-to-speech requires Coqui TTS.
 python app_sadtalker.py
 ```
 
