@@ -100,6 +100,24 @@ Use `source .venv-py311/bin/activate` before running inference.
 The tests do not validate pretrained checkpoints, rendering quality or GPU support.
 Keep this environment separate from the older installation below.
 Coqui TTS is optional. The demo supports uploaded audio without it.
+The standalone Gradio TTS tab loads Coqui only on first use. The optional
+reference recording is separate from the driving audio and needs a compatible
+voice model. Without a reference, the first available speaker is used for
+multi-speaker models.
+
+The legacy requirements files now use the same [BasicSR revision](https://github.com/XPixelGroup/BasicSR/commit/8d56e3a045f9fb3e1d8872f92ee4a4f07f886b0a)
+as the quickstart. It still reports 1.4.2 but imports the supported torchvision
+API. If upgrading an existing environment with the PyPI build, reinstall the
+pinned archive after installing PyTorch, NumPy, setuptools, wheel and Cython:
+
+```bash
+python -m pip install --force-reinstall --no-deps --no-build-isolation "basicsr @ https://github.com/XPixelGroup/BasicSR/archive/8d56e3a045f9fb3e1d8872f92ee4a4f07f886b0a.zip#sha256=06fb24dd8d4debc9cf9d502a9eb81164018911c8d82b30662e179583761613f0"
+python -m pip check
+```
+
+For CLI inference, pass `--result_name demo.mp4` to choose a filename inside
+`--result_dir`. The default is a timestamp. Existing files are never overwritten.
+The `--verbose` option keeps the separate intermediate directory.
 
 
 Community tutorials: [中文Windows教程 (Chinese Windows tutorial)](https://www.bilibili.com/video/BV1Dc411W7V6/) | [日本語コース (Japanese tutorial)](https://br-d.fanbox.cc/posts/5685086).
