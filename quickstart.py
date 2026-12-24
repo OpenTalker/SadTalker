@@ -1,5 +1,6 @@
 """Local, single-job demo. The full inference CLI remains available."""
 from pathlib import Path
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -16,12 +17,32 @@ ASSETS = [
 ]
 
 
+# SHA-256 of the reference files used for the bundled demo.
+SHA256 = {
+    "checkpoints/mapping_00229-model.pth.tar": "62a1e06006cc963220f6477438518ed86e9788226c62ae382ddc42fbcefb83f1",
+    "checkpoints/SadTalker_V0.0.2_256.safetensors": "c211f5d6de003516bf1bbda9f47049a4c9c99133b1ab565c6961e5af16477bff",
+    "gfpgan/weights/alignment_WFLW_4HG.pth": "bbfd137307a4c7debd5c283b9b0ce539466cee417ac0a155e184d857f9f2899c",
+    "gfpgan/weights/detection_Resnet50_Final.pth": "6d1de9c2944f2ccddca5f5e010ea5ae64a39845a86311af6fdf30841b0a5a16d"
+}
+
+
+def verify_asset(path, name):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != SHA256[name]:
+        raise gr.Error(f"SHA-256 mismatch for {path}. Move the file aside and retry.")
+
+
 def missing():
     todo = []
     for name, size, url in ASSETS:
         dest = Path(name)
         if dest.exists() and dest.stat().st_size != size:
             raise gr.Error(f'{dest} has an unexpected size. Back it up before retrying.')
+        if dest.exists():
+            verify_asset(dest, name)
         if not dest.exists():
             todo.append((dest, size, url))
     return todo
@@ -38,6 +59,7 @@ def prepare(progress):
                            check=True)
             if part.stat().st_size != size:
                 raise gr.Error(f'Incomplete download of {dest.name}. Retry to resume.')
+            verify_asset(part, dest.as_posix())
             part.rename(dest)
 
 

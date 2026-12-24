@@ -110,7 +110,7 @@ bash Start.command
 
 On macOS you can also double-click **Start.command** after installing the prerequisites. The launcher prepares `.venv-py311`, builds BasicSR from a pinned revision, checks dependencies, runs tests and opens a local browser tab. Later launches reuse the environment when the setup script and dependency file are unchanged.
 
-In the browser, select `examples/source_image/happy1.png` and `examples/driven_audio/bus_chinese.wav`, then click **Generate**. The first generation downloads about 1.18 GB across four files, including detection and alignment weights. The demo checks cached file sizes. If a size check fails, move the named file aside and retry.
+In the browser, select `examples/source_image/happy1.png` and `examples/driven_audio/bus_chinese.wav`, then click **Generate**. The first generation downloads about 1.18 GB across four files, including detection and alignment weights. The demo checks file sizes and SHA-256 before using cached or downloaded weights. If verification fails, move the named file aside and retry.
 
 For setup without launching the demo, run `bash scripts/setup-py311.sh`. For CLI or Gradio use, activate the environment in your terminal with `source .venv-py311/bin/activate`. Keep older installations separate. Linux x86-64 has been checked for dependency resolution only. GPU inference there requires a driver compatible with the CUDA 12.8 dependencies.
 
@@ -277,7 +277,11 @@ python inference.py --source_image examples/source_image/happy1.png \
   --size 256 --preprocess crop --result_dir results --result_name demo.mp4 --profile
 ```
 
-The CLI writes `results/demo.mp4` and refuses to overwrite an existing file. Omit `--result_name` for a timestamp. Add `--verbose` to keep intermediate files. Use a short spoken phrase for testing. Clips that produce fewer than three frames at 25 fps can fail during pose smoothing.
+The CLI writes `results/demo.mp4` and refuses to overwrite an existing file. Omit `--result_name` for a timestamp. Add `--verbose` to keep intermediate files. Use a short spoken phrase for testing. Audio needs at least one frame (40 ms at 25 fps). One- and two-frame clips skip pose smoothing.
+
+### Longer recordings
+
+FaceVid2Vid and PIRender write each batch in playback order. Full-frame paste-back and enhancement also process one frame at a time. Leave space for temporary videos on disk. If memory is tight, try `--batch_size 1 --size 256` without enhancement. Audio features, coefficients and motion windows still grow with duration. The CLI accepts a complete recording and returns the final MP4 after muxing. It does not accept a live microphone stream.
 
 Add `--profile` to print stage and cumulative wall-clock times for a CLI run, from model loading through saving the video. These are host timings, so asynchronous device work may finish in a later stage.
 
@@ -295,7 +299,7 @@ python inference.py --source_image examples/source_image/happy1.png --driven_aud
 python inference.py --source_image examples/source_image/happy1.png --driven_audio examples/driven_audio/bus_chinese.wav --size 256 --facerender pirender
 ```
 
-For explicit camera angles (`--input_yaw`, `--input_pitch`, `--input_roll`), use FaceVid2Vid. PIRender does not apply those overrides. See [same-device timings and quality notes](https://github.com/OpenTalker/SadTalker/discussions/457).
+Both renderers accept `--input_yaw`, `--input_pitch` and `--input_roll` in degrees. For example, `--input_yaw -10 10` interpolates between the two angles. PIRender applies them to the 3D face coefficients before building motion windows. See [same-device timings and quality notes](https://github.com/OpenTalker/SadTalker/discussions/457).
 
 ##### Full body/image Generation:
 

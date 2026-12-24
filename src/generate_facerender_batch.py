@@ -49,6 +49,10 @@ def get_facerender_data(coeff_path, pic_path, first_coeff_path, audio_path,
     if still_mode:
         generated_3dmm[:, 64:] = np.repeat(source_semantics[:, 64:], generated_3dmm.shape[0], axis=0)
 
+    # PIRender consumes 3DMM Euler angles in radians, before temporal windowing.
+    if facemodel == "pirender":
+        apply_camera_angles(generated_3dmm, input_pitch_list, input_yaw_list, input_roll_list)
+
     with open(txt_path+'.txt', 'w') as f:
         for coeff in generated_3dmm:
             for i in coeff:
@@ -73,6 +77,9 @@ def get_facerender_data(coeff_path, pic_path, first_coeff_path, audio_path,
     data['video_name'] = video_name
     data['audio_path'] = audio_path
     
+    if facemodel == "pirender":
+        return data
+
     if input_yaw_list is not None:
         yaw_c_seq = gen_camera_pose(input_yaw_list, frame_num, batch_size)
         data['yaw_c_seq'] = torch.FloatTensor(yaw_c_seq)
@@ -96,6 +103,13 @@ def transform_semantic_target(coeff_3dmm, frame_index, semantic_radius):
     index = [ min(max(item, 0), num_frames-1) for item in seq ] 
     coeff_3dmm_g = coeff_3dmm[index, :]
     return coeff_3dmm_g.transpose(1,0)
+
+def apply_camera_angles(coefficients, pitch, yaw, roll):
+    for column, angles in enumerate((pitch, yaw, roll), start=64):
+        if angles is not None:
+            degrees = gen_camera_pose(angles, len(coefficients), 1)[0]
+            coefficients[:, column] = np.deg2rad(degrees)
+
 
 def gen_camera_pose(camera_degree_list, frame_num, batch_size):
 

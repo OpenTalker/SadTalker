@@ -102,9 +102,13 @@ def render(args, save_dir, target):
 
     mark("preprocess source and references")
     #audio2ceoff
+    del preprocess_model
     batch = get_data(first_coeff_path, audio_path, device, ref_eyeblink_coeff_path, still=args.still)
     coeff_path = audio_to_coeff.generate(batch, save_dir, pose_style, ref_pose_coeff_path)
 
+    del audio_to_coeff, batch
+    if str(device).startswith("mps"):
+        torch.mps.empty_cache()
     mark("audio to coefficients")
     # 3dface render
     if args.face3dvis:
