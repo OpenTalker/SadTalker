@@ -72,9 +72,9 @@ class KeypointExtractor():
                 if boxes is None or len(boxes) == 0:
                     keypoints = np.full((68, 2), -1.0)
                 else:
-                    x0, y0, x1, y1 = map(int, boxes[0][:4])
+                    x0, y0, x1, y1 = (max(0, int(v)) for v in boxes[0][:4])
                     crop = img[y0:y1, x0:x1, :]
-                    points = self.detector.get_landmarks(crop)
+                    points = self.detector.get_landmarks(crop) if crop.size else None
                     if points is None or len(points) == 0:
                         keypoints = np.full((68, 2), -1.0)
                     else:
