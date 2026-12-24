@@ -252,6 +252,14 @@ You can also start it more easily:
 - Linux/Mac OS: run `bash webui.sh` to start the webui.
 
 
+### Inference settings
+
+The standalone Gradio app and CLI select CUDA, then Apple MPS, then CPU. Check the device line in the terminal. Use `--cpu` to force CPU in the CLI. On MPS some operators may fall back to CPU. If another app imports PyTorch before loading SadTalker, set `PYTORCH_ENABLE_MPS_FALLBACK=1` before starting that app.
+
+Choose a pose style from 0 to 45. In Gradio, expand **Reference motion (optional)** to upload a video for pose, blinks or both. Use a clear single face throughout and provide the driving audio separately.
+
+If loading fails, check that the selected size matches `SadTalker_V0.0.2_256.safetensors` or `SadTalker_V0.0.2_512.safetensors` in your checkpoint directory. FaceVid2Vid also needs the mapping model for the selected preprocessing mode. See [model downloads](#2-download-models). On Windows use `set "SADTALKER_CHECKPOINTS=C:\path to\checkpoints"` in the extension host batch file. The CLI uses `--checkpoint_dir`.
+
 ### CLI usage
 
 Add `--profile` to print stage and cumulative wall-clock times for a CLI run, from model loading through saving the video. These are host timings, so asynchronous device work may finish in a later stage.

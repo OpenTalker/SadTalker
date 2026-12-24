@@ -36,7 +36,7 @@ def generate_blink_seq(num_frames):
 
 def generate_blink_seq_randomly(num_frames):
     ratio = np.zeros((num_frames,1))
-    if num_frames<=20:
+    if num_frames < 22:  # The first blink needs a non-empty range starting at 10.
         return ratio
     frame_id = 0
     while frame_id in range(num_frames):

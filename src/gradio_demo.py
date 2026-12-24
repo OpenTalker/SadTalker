@@ -1,13 +1,15 @@
 import subprocess
-import torch, uuid
 import os, sys, shutil
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+import torch, uuid
+from src.utils.runtime import select_device, validate_pose_style
 from src.utils.preprocess import CropAndExtract
 from src.test_audio2coeff import Audio2Coeff  
 from src.facerender.animate import AnimateFromCoeff
 from src.generate_batch import get_data
 from src.generate_facerender_batch import get_facerender_data
 
-from src.utils.init_path import init_path
+from src.utils.init_path import init_path, normalize_checkpoint_dir
 
 from pydub import AudioSegment
 
@@ -21,13 +23,9 @@ class SadTalker():
 
     def __init__(self, checkpoint_path='checkpoints', config_path='src/config', lazy_load=False):
 
-        if torch.cuda.is_available() :
-            device = "cuda"
-        else:
-            device = "cpu"
-        
-        self.device = device
-
+        self.device = select_device()
+        print(f"Using device: {self.device}")
+        checkpoint_path = normalize_checkpoint_dir(checkpoint_path)
         os.environ['TORCH_HOME']= checkpoint_path
 
         self.checkpoint_path = checkpoint_path
@@ -43,6 +41,13 @@ class SadTalker():
         use_idle_mode = False,
         length_of_audio = 0, use_blink=True,
         result_dir='./results/'):
+
+        pose_style = validate_pose_style(pose_style)
+        if use_ref_video:
+            if not ref_video or not os.path.isfile(ref_video):
+                raise ValueError("Choose a readable reference video.")
+            if ref_info not in ("pose", "blink", "pose+blink", "all"):
+                raise ValueError("Choose pose, blink, pose+blink or all for the reference video.")
 
         self.sadtalker_paths = init_path(self.checkpoint_path, self.config_path, size, False, preprocess)
         print(self.sadtalker_paths)
@@ -60,7 +65,7 @@ class SadTalker():
 
         print(source_image)
         pic_path = os.path.join(input_dir, os.path.basename(source_image)) 
-        shutil.move(source_image, input_dir)
+        shutil.copy2(source_image, input_dir)
 
         if driven_audio is not None and os.path.isfile(driven_audio):
             audio_path = os.path.join(input_dir, os.path.basename(driven_audio))  
@@ -70,7 +75,7 @@ class SadTalker():
                 mp3_to_wav(driven_audio, audio_path.replace('.mp3', '.wav'), 16000)
                 audio_path = audio_path.replace('.mp3', '.wav')
             else:
-                shutil.move(driven_audio, input_dir)
+                shutil.copy2(driven_audio, input_dir)
 
         elif use_idle_mode:
             audio_path = os.path.join(input_dir, 'idlemode_'+str(length_of_audio)+'.wav') ## generate audio from this new audio_path
@@ -122,8 +127,6 @@ class SadTalker():
             elif ref_info == 'all':            
                 ref_pose_coeff_path = None
                 ref_eyeblink_coeff_path = None
-            else:
-                raise('error in refinfo')
         else:
             ref_pose_coeff_path = None
             ref_eyeblink_coeff_path = None
