@@ -81,7 +81,7 @@ def sadtalker_demo(checkpoint_path='checkpoints', config_path='src/config', warp
                             submit = gr.Button('Generate', elem_id="sadtalker_generate", variant='primary')
                             
                 with gr.Tabs(elem_id="sadtalker_genearted"):
-                        gen_video = gr.Video(label="Generated video", format="mp4", width=256)
+                        gen_video = gr.Video(label="Generated video", width=256)
 
         def test(source_image, driven_audio, preprocess, still_mode, use_enhancer,
                  batch_size, size, pose_style, ref_video=None, ref_info="pose"):
@@ -95,7 +95,7 @@ def sadtalker_demo(checkpoint_path='checkpoints', config_path='src/config', warp
                 result = os.path.join(os.path.dirname(video), "result.mp4")
                 os.rename(video, result)
                 return result
-            except CheckpointError as exc:
+            except (CheckpointError, ValueError) as exc:
                 raise gr.Error(str(exc)) from exc
 
         submit.click(fn=warpfn(test) if warpfn else test,

@@ -1,4 +1,3 @@
-import subprocess
 import os, sys, shutil
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 import torch, uuid
@@ -11,12 +10,7 @@ from src.generate_facerender_batch import get_facerender_data
 
 from src.utils.init_path import init_path, normalize_checkpoint_dir
 
-from pydub import AudioSegment
-
-
-def mp3_to_wav(mp3_filename,wav_filename,frame_rate):
-    mp3_file = AudioSegment.from_file(file=mp3_filename)
-    mp3_file.set_frame_rate(frame_rate).export(wav_filename,format="wav")
+from src.utils.videoio import prepare_audio
 
 
 class SadTalker():
@@ -67,35 +61,18 @@ class SadTalker():
         pic_path = os.path.join(input_dir, os.path.basename(source_image)) 
         shutil.copy2(source_image, input_dir)
 
-        if driven_audio is not None and os.path.isfile(driven_audio):
-            audio_path = os.path.join(input_dir, os.path.basename(driven_audio))  
-
-            #### mp3 to wav
-            if '.mp3' in audio_path:
-                mp3_to_wav(driven_audio, audio_path.replace('.mp3', '.wav'), 16000)
-                audio_path = audio_path.replace('.mp3', '.wav')
-            else:
-                shutil.copy2(driven_audio, input_dir)
-
+        if use_ref_video and ref_info == 'all':
+            audio_path = prepare_audio(ref_video, input_dir)
+        elif driven_audio is not None and os.path.isfile(driven_audio):
+            audio_path = prepare_audio(driven_audio, input_dir)
         elif use_idle_mode:
             audio_path = os.path.join(input_dir, 'idlemode_'+str(length_of_audio)+'.wav') ## generate audio from this new audio_path
             from pydub import AudioSegment
             one_sec_segment = AudioSegment.silent(duration=1000*length_of_audio)  #duration in milliseconds
             one_sec_segment.export(audio_path, format="wav")
         else:
-            print(use_ref_video, ref_info)
-            assert use_ref_video == True and ref_info == 'all'
+            raise ValueError("Choose driving audio or a reference video with audio.")
 
-        if use_ref_video and ref_info == 'all': # full ref mode
-            ref_video_videoname = os.path.basename(ref_video)
-            audio_path = os.path.join(save_dir, ref_video_videoname+'.wav')
-            print('new audiopath:',audio_path)
-            # if ref_video contains audio, set the audio from ref_video.
-            subprocess.run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
-                            '-i', ref_video, audio_path], check=True)
-
-        os.makedirs(save_dir, exist_ok=True)
-        
         #crop image and extract 3dmm from image
         first_frame_dir = os.path.join(save_dir, 'first_frame_dir')
         os.makedirs(first_frame_dir, exist_ok=True)

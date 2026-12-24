@@ -9,7 +9,7 @@ import safetensors.torch
 warnings.filterwarnings('ignore')
 
 
-import imageio
+import imageio.v2 as imageio
 import torch
 import torchvision
 
@@ -212,7 +212,7 @@ class AnimateFromCoeff():
         video_name = x['video_name'] + '.mp4'
         path = os.path.join(video_save_dir, 'temp_' + video_name)
         written = 0
-        with imageio.get_writer(path, fps=25) as writer:
+        with imageio.get_writer(path, format="FFMPEG", fps=25) as writer:
             def emit(batch):
                 nonlocal written
                 written += write_batch(writer, batch, frame_num - written, crop_info[0], img_size)
@@ -258,7 +258,7 @@ class AnimateFromCoeff():
 
             frames = enhancer_generator_no_len(full_video_path, method=enhancer,
                                                bg_upsampler=background_enhancer)
-            with imageio.get_writer(enhanced_path, fps=25) as writer:
+            with imageio.get_writer(enhanced_path, format="FFMPEG", fps=25) as writer:
                 for frame in frames:
                     writer.append_data(frame)
 
