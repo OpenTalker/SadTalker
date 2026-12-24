@@ -1,5 +1,6 @@
 import os
 import shutil
+import time
 
 os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
 
@@ -30,6 +31,16 @@ def main(args):
 
 
 def render(args, save_dir, target):
+    profile = getattr(args, "profile", False)
+    start = previous = time.perf_counter()
+
+    def mark(stage):
+        nonlocal previous
+        if profile:
+            now = time.perf_counter()
+            print(f"[profile] {stage}: {now - previous:.3f}s (elapsed {now - start:.3f}s)")
+            previous = now
+
     pic_path = args.source_image
     audio_path = args.driven_audio
     pose_style = args.pose_style
@@ -56,6 +67,7 @@ def render(args, save_dir, target):
     else:
         animate_from_coeff = AnimateFromCoeff(sadtalker_paths, device, half=args.half)
 
+    mark("load models")
     #crop image and extract 3dmm from image
     first_frame_dir = os.path.join(save_dir, 'first_frame_dir')
     os.makedirs(first_frame_dir, exist_ok=True)
@@ -87,10 +99,12 @@ def render(args, save_dir, target):
     else:
         ref_pose_coeff_path=None
 
+    mark("preprocess source and references")
     #audio2ceoff
     batch = get_data(first_coeff_path, audio_path, device, ref_eyeblink_coeff_path, still=args.still)
     coeff_path = audio_to_coeff.generate(batch, save_dir, pose_style, ref_pose_coeff_path)
 
+    mark("audio to coefficients")
     # 3dface render
     if args.face3dvis:
         from src.face3d.visualize import gen_composed_video
@@ -101,10 +115,12 @@ def render(args, save_dir, target):
                                 batch_size, input_yaw_list, input_pitch_list, input_roll_list,
                                 expression_scale=args.expression_scale, still_mode=args.still, preprocess=args.preprocess, size=args.size, facemodel=args.facerender)
     
+    mark("prepare renderer inputs")
     result = animate_from_coeff.generate(data, save_dir, pic_path, crop_info, \
                                 enhancer=args.enhancer, background_enhancer=args.background_enhancer, preprocess=args.preprocess, img_size=args.size)
     
     publish_video(result, target)
+    mark("render, postprocess and save")
     print('The generated video is named:', target)
 
 
@@ -120,6 +136,7 @@ if __name__ == '__main__':
     parser.add_argument("--result_dir", default='./results', help="path to output")
     parser.add_argument("--pose_style", type=int, default=0,  help="input pose style from [0, 46)")
     parser.add_argument("--facerender", choices=["facevid2vid", "pirender"], default="facevid2vid")
+    parser.add_argument("--profile", action="store_true", help="Print wall-clock stage and elapsed times")
     parser.add_argument("--half", action="store_true", help="Experimental mixed precision for FaceVid2Vid")
     parser.add_argument("--batch_size", type=int, default=2,  help="the batch size of facerender")
     parser.add_argument("--size", type=int, default=256,  help="the image size of the facerender")
