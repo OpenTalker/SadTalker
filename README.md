@@ -37,6 +37,18 @@
 
 
 
+## Run locally
+
+Start with a portrait and a short speech recording. Use files you have permission to process.
+
+| Goal | Entry point | Output |
+| --- | --- | --- |
+| Try the bundled example | [Local demo](#python-311-on-apple-silicon-and-linux-x86-64) · `bash Start.command` | 256 crop in `results/<job-id>/` |
+| Choose 512, a pose or a reference video | [Gradio](#webui-demos) · `python app_sadtalker.py` | `results/<job-id>/result.mp4` |
+| Select a renderer, profile a run or name the output | [CLI](#cli-usage) · `python inference.py` with arguments | `results/<timestamp>.mp4` by default |
+
+The local demo prepares its own 256 crop weights. For other modes, check [model requirements](#2-download-models) first.
+
 ## Highlights
 
 - The license has been updated to Apache 2.0, and we've removed the non-commercial restriction
@@ -55,6 +67,8 @@
 - We're happy to see more community demos on [bilibili](https://search.bilibili.com/all?keyword=sadtalker), [YouTube](https://www.youtube.com/results?search_query=sadtalker) and [X (#sadtalker)](https://twitter.com/search?q=%23sadtalker&src).
 
 ## Changelog 
+
+- **2026-12-24** · [Python 3.11 local demo](https://github.com/OpenTalker/SadTalker/pull/1073), [named outputs and optional TTS](https://github.com/OpenTalker/SadTalker/pull/1074), [PIRender and mixed precision](https://github.com/OpenTalker/SadTalker/pull/1075), [profiling and PowerShell downloads](https://github.com/OpenTalker/SadTalker/pull/1076), and [Gradio MPS, reference motion and checkpoint diagnostics](https://github.com/OpenTalker/SadTalker/pull/1077). The CLI and Gradio now accept pose styles 0–45. The 21-frame blink error is fixed.
 
 The previous changelog can be found [here](docs/changlelog.md).
 
@@ -86,24 +100,21 @@ If you have any problems, please read our [FAQs](docs/FAQ.md) before opening an 
 
 ### Python 3.11 on Apple Silicon and Linux x86-64
 
-Double-click **Start.command** on macOS or run `bash Start.command` on Linux.
-The first launch sets up an isolated environment and opens a local browser tab.
-The first generation downloads about 1.18 GB of release assets, plus any missing
-detector weights. Existing release files are checked by size, not by checksum.
-For setup and tests alone, run `bash scripts/setup-py311.sh`. Prerequisites include
-[uv](https://docs.astral.sh/uv/), FFmpeg (including ffprobe) and a C++ toolchain installed.
-On Linux, the lock includes CUDA 12.8 dependencies. Only dependency resolution
-has been checked on Linux. Use a compatible NVIDIA driver for GPU inference.
-This creates `.venv-py311`, builds BasicSR from a pinned upstream revision,
-checks the dependency set and runs CPU smoke tests without model weights.
-Use `source .venv-py311/bin/activate` before running inference.
-The tests do not validate pretrained checkpoints, rendering quality or GPU support.
-Keep this environment separate from the older installation below.
-Coqui TTS is optional. The demo supports uploaded audio without it.
-The standalone Gradio TTS tab loads Coqui only on first use. The optional
-reference recording is separate from the driving audio and needs a compatible
-voice model. Without a reference, the first available speaker is used for
-multi-speaker models.
+Install Git, [uv](https://docs.astral.sh/uv/), FFmpeg with ffprobe, curl, shasum and a C++ toolchain. From a terminal:
+
+```bash
+git clone https://github.com/OpenTalker/SadTalker.git
+cd SadTalker
+bash Start.command
+```
+
+On macOS you can also double-click **Start.command** after installing the prerequisites. The launcher prepares `.venv-py311`, builds BasicSR from a pinned revision, checks dependencies, runs tests and opens a local browser tab. Later launches reuse the environment when the setup script and dependency file are unchanged.
+
+In the browser, select `examples/source_image/happy1.png` and `examples/driven_audio/bus_chinese.wav`, then click **Generate**. The first generation downloads about 1.18 GB across four files, including detection and alignment weights. The demo checks cached file sizes. If a size check fails, move the named file aside and retry.
+
+For setup without launching the demo, run `bash scripts/setup-py311.sh`. For CLI or Gradio use, activate the environment in your terminal with `source .venv-py311/bin/activate`. Keep older installations separate. Linux x86-64 has been checked for dependency resolution only. GPU inference there requires a driver compatible with the CUDA 12.8 dependencies.
+
+Coqui TTS is optional. The standalone Gradio app offers it on non-Windows systems when installed. It loads the model on first use. A TTS reference recording requires a compatible voice model and permission to use the voice. It is independent of the motion reference video.
 
 The legacy requirements files now use the same [BasicSR revision](https://github.com/XPixelGroup/BasicSR/commit/8d56e3a045f9fb3e1d8872f92ee4a4f07f886b0a)
 as the quickstart. It still reports 1.4.2 but imports the supported torchvision
@@ -115,14 +126,11 @@ python -m pip install --force-reinstall --no-deps --no-build-isolation "basicsr 
 python -m pip check
 ```
 
-For CLI inference, pass `--result_name demo.mp4` to choose a filename inside
-`--result_dir`. The default is a timestamp. Existing files are never overwritten.
-The `--verbose` option keeps the separate intermediate directory.
-
+The sections below cover older installation paths. Skip them if you used the Python 3.11 setup.
 
 Community tutorials: [中文Windows教程 (Chinese Windows tutorial)](https://www.bilibili.com/video/BV1Dc411W7V6/) | [日本語コース (Japanese tutorial)](https://br-d.fanbox.cc/posts/5685086).
 
-### Linux/Unix
+### Linux/Unix (legacy CUDA 11.3)
 
 1. Install [Anaconda](https://www.anaconda.com/), Python and `git`.
 
@@ -148,6 +156,8 @@ Community tutorials: [中文Windows教程 (Chinese Windows tutorial)](https://ww
   ```  
 ### Windows
 
+The Windows launcher uses a separate legacy environment. The PowerShell downloader was tested on macOS with PowerShell 7. A native Windows end-to-end run is still pending.
+
 A video tutorial in chinese is available [here](https://www.bilibili.com/video/BV1Dc411W7V6/). You can also follow the following instructions:
 
 1. Install [Python 3.8](https://www.python.org/downloads/windows/) and check "Add Python to PATH".
@@ -155,7 +165,7 @@ A video tutorial in chinese is available [here](https://www.bilibili.com/video/B
 3. Install `ffmpeg`, following [this tutorial](https://www.wikihow.com/Install-FFmpeg-on-Windows) or using [scoop](https://scoop.sh/): `scoop install ffmpeg`.
 4. Download the SadTalker repository by running `git clone https://github.com/OpenTalker/SadTalker.git`.
 5. In PowerShell, run `cd SadTalker` and then `.\scripts\download_models.ps1`. This downloads the standard 256 and 512 models, both mapping networks and the face alignment and detection weights. The script verifies SHA-256 and stops on a mismatched existing file. Optional enhancement and PIRender weights are separate. See [model downloads](#2-download-models) for manual installation.
-6. Run `start.bat` from Windows Explorer as normal, non-administrator, user, and a Gradio-powered WebUI demo will be started.
+6. Run `webui.bat` from the repository root to start the legacy Gradio launcher.
 
 ### macOS
 
@@ -167,13 +177,18 @@ Please check out additional tutorials [here](docs/install.md).
 
 ## 2. Download Models
 
-You can run the following script on Linux/macOS to automatically download all the models:
+The local demo downloads only what it needs. For the full Gradio and CLI options, use the following guide.
 
-```bash
-bash scripts/download_models.sh
-```
+| Option | Files under `checkpoints/` |
+| --- | --- |
+| 256 or 512 | `SadTalker_V0.0.2_256.safetensors` or `SadTalker_V0.0.2_512.safetensors` matching the selected size |
+| FaceVid2Vid crop, extcrop or resize | `mapping_00229-model.pth.tar` |
+| FaceVid2Vid full or extfull | `mapping_00109-model.pth.tar` |
+| [PIRender](#optional-cli-rendering-modes) | `epoch_00190_iteration_000400000_checkpoint.pt` in addition to the selected size model |
 
-We also provide an offline patch (`gfpgan/`), so no model will be downloaded when generating.
+On Linux or macOS, install `wget` and run `bash scripts/download_models.sh` from the repository root. It fetches both sizes, both mapping networks, detector and alignment weights, and GFPGAN enhancement assets. On Windows, run `.\scripts\download_models.ps1` from PowerShell for the six standard files without enhancement. Download PIRender separately.
+
+If a model fails to load, verify its directory, filename and size. The CLI uses `--checkpoint_dir`. The extension reads `SADTALKER_CHECKPOINTS`. On Windows use `set "SADTALKER_CHECKPOINTS=C:\path to\checkpoints"` in the host batch file. The safetensors check validates the header and expected groups. The PowerShell downloader also checks SHA-256.
 
 ### Pre-Trained Models
 
@@ -239,40 +254,34 @@ Please read our document on [best practices and configuration tips](docs/best_pr
 
 **Local WebUI extension**: Please refer to [WebUI docs](docs/webui_extension.md).
 
-**Local gradio demo (recommanded)**: A Gradio instance similar to our [Hugging Face demo](https://huggingface.co/spaces/vinthony/SadTalker) can be run locally:
+After [setup](#python-311-on-apple-silicon-and-linux-x86-64) and [model preparation](#2-download-models), run the full standalone app:
 
 ```bash
-# Optional text-to-speech requires Coqui TTS.
+source .venv-py311/bin/activate
 python app_sadtalker.py
 ```
 
-You can also start it more easily:
-
-- windows: just double click `webui.bat`, the requirements will be installed automatically.
-- Linux/Mac OS: run `bash webui.sh` to start the webui.
-
+Choose a pose from 0 to 45. For motion transfer, expand **Reference motion (optional)** and select pose, blink or both. Use an MP4 with one clearly visible face throughout. Supply driving audio separately. In the CLI, use `--ref_pose path/to/video.mp4` and/or `--ref_eyeblink path/to/video.mp4`. Both options can point to the same file.
 
 ### Inference settings
 
 The standalone Gradio app and CLI select CUDA, then Apple MPS, then CPU. Check the device line in the terminal. Use `--cpu` to force CPU in the CLI. On MPS some operators may fall back to CPU. If another app imports PyTorch before loading SadTalker, set `PYTORCH_ENABLE_MPS_FALLBACK=1` before starting that app.
 
-Choose a pose style from 0 to 45. In Gradio, expand **Reference motion (optional)** to upload a video for pose, blinks or both. Use a clear single face throughout and provide the driving audio separately.
-
-If loading fails, check that the selected size matches `SadTalker_V0.0.2_256.safetensors` or `SadTalker_V0.0.2_512.safetensors` in your checkpoint directory. FaceVid2Vid also needs the mapping model for the selected preprocessing mode. See [model downloads](#2-download-models). On Windows use `set "SADTALKER_CHECKPOINTS=C:\path to\checkpoints"` in the extension host batch file. The CLI uses `--checkpoint_dir`.
-
 ### CLI usage
+
+With the 256 crop weights available, try:
+
+```bash
+python inference.py --source_image examples/source_image/happy1.png \
+  --driven_audio examples/driven_audio/bus_chinese.wav \
+  --size 256 --preprocess crop --result_dir results --result_name demo.mp4 --profile
+```
+
+The CLI writes `results/demo.mp4` and refuses to overwrite an existing file. Omit `--result_name` for a timestamp. Add `--verbose` to keep intermediate files. Use a short spoken phrase for testing. Clips that produce fewer than three frames at 25 fps can fail during pose smoothing.
 
 Add `--profile` to print stage and cumulative wall-clock times for a CLI run, from model loading through saving the video. These are host timings, so asynchronous device work may finish in a later stage.
 
 For a centered illustration where face detection fails, try `--preprocess full`. If no landmarks are found on the source image, this mode warns and uses the entire frame. Alignment and facial motion may be inaccurate. The default crop mode still requires a detectable face.
-
-##### Animating a portrait image from default config:
-```bash
-python inference.py --driven_audio <audio.wav> \
-                    --source_image <video.mp4 or picture.png> \
-                    --enhancer gfpgan 
-```
-The results will be saved in `results/$SOME_TIMESTAMP/*.mp4`.
 
 #### Optional CLI rendering modes
 
@@ -286,20 +295,18 @@ python inference.py --source_image examples/source_image/happy1.png --driven_aud
 python inference.py --source_image examples/source_image/happy1.png --driven_audio examples/driven_audio/bus_chinese.wav --size 256 --facerender pirender
 ```
 
+For explicit camera angles (`--input_yaw`, `--input_pitch`, `--input_roll`), use FaceVid2Vid. PIRender does not apply those overrides. See [same-device timings and quality notes](https://github.com/OpenTalker/SadTalker/discussions/457).
+
 ##### Full body/image Generation:
 
-Using `--still` to generate a natural full body video. You can add `enhancer` to improve the quality of the generated video. 
+Use `--preprocess full` to composite the rendered face into the source image. The following example needs the full-mode mapping model. Add `--enhancer gfpgan` if the optional enhancement weights are installed.
 
 ```bash
-python inference.py --driven_audio <audio.wav> \
-                    --source_image <video.mp4 or picture.png> \
-                    --result_dir <a file to store results> \
-                    --still \
-                    --preprocess full \
-                    --enhancer gfpgan 
+python inference.py --source_image examples/source_image/full_body_2.png \
+  --driven_audio examples/driven_audio/bus_chinese.wav --still --preprocess full
 ```
 
-More examples and configuration and tips can be founded in the [ >>> best practice documents <<<](docs/best_practice.md).
+See [best practices](docs/best_practice.md) for more examples.
 
 ## Citation
 
