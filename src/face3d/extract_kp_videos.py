@@ -13,7 +13,9 @@ from torch.multiprocessing import Pool, Process, set_start_method
 
 class KeypointExtractor():
     def __init__(self, device):
-        self.detector = face_alignment.FaceAlignment(face_alignment.LandmarksType._2D, 
+        types = face_alignment.LandmarksType
+        landmarks = types.TWO_D if hasattr(types, "TWO_D") else types._2D
+        self.detector = face_alignment.FaceAlignment(landmarks,
                                                      device=device)   
 
     def extract_keypoint(self, images, name=None, info=True):
