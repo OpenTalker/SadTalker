@@ -1,6 +1,12 @@
 ### macOS
 
-This method has been tested on a M1 Mac (13.3)
+On Apple Silicon, start with the [Python 3.11 quickstart](../README.md#python-311-on-apple-silicon-and-linux-x86-64).
+It includes a tested PyTorch pair and builds BasicSR from a verified source archive.
+
+#### Legacy Conda setup
+
+The historical instructions below targeted an M1 Mac on macOS 13.3.
+They have not been retested on current macOS.
 
 ```bash
 git clone https://github.com/OpenTalker/SadTalker.git
@@ -10,6 +16,8 @@ conda activate sadtalker
 # install pytorch 2.0
 pip install torch torchvision torchaudio
 conda install ffmpeg
+# If building wheels stalls, update the packaging tools in this environment.
+# python -m pip install --upgrade pip setuptools wheel
 pip install -r requirements.txt
 pip install dlib # macOS needs to install the original dlib.
 ```

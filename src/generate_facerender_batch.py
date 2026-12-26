@@ -7,7 +7,7 @@ import scipy.io as scio
 
 def get_facerender_data(coeff_path, pic_path, first_coeff_path, audio_path, 
                         batch_size, input_yaw_list=None, input_pitch_list=None, input_roll_list=None, 
-                        expression_scale=1.0, still_mode = False, preprocess='crop', size = 256):
+                        expression_scale=1.0, still_mode = False, preprocess='crop', size = 256, facemodel='facevid2vid'):
 
     semantic_radius = 13
     video_name = os.path.splitext(os.path.split(coeff_path)[-1])[0]
@@ -27,7 +27,7 @@ def get_facerender_data(coeff_path, pic_path, first_coeff_path, audio_path,
     source_semantics_dict = scio.loadmat(first_coeff_path)
     generated_dict = scio.loadmat(coeff_path)
 
-    if 'full' not in preprocess.lower():
+    if 'full' not in preprocess.lower() and facemodel != 'pirender':
         source_semantics = source_semantics_dict['coeff_3dmm'][:1,:70]         #1 70
         generated_3dmm = generated_dict['coeff_3dmm'][:,:70]
 
@@ -43,11 +43,15 @@ def get_facerender_data(coeff_path, pic_path, first_coeff_path, audio_path,
     # target 
     generated_3dmm[:, :64] = generated_3dmm[:, :64] * expression_scale
 
-    if 'full' in preprocess.lower():
+    if 'full' in preprocess.lower() or facemodel == 'pirender':
         generated_3dmm = np.concatenate([generated_3dmm, np.repeat(source_semantics[:,70:], generated_3dmm.shape[0], axis=0)], axis=1)
 
     if still_mode:
         generated_3dmm[:, 64:] = np.repeat(source_semantics[:, 64:], generated_3dmm.shape[0], axis=0)
+
+    # PIRender consumes 3DMM Euler angles in radians, before temporal windowing.
+    if facemodel == "pirender":
+        apply_camera_angles(generated_3dmm, input_pitch_list, input_yaw_list, input_roll_list)
 
     with open(txt_path+'.txt', 'w') as f:
         for coeff in generated_3dmm:
@@ -73,6 +77,9 @@ def get_facerender_data(coeff_path, pic_path, first_coeff_path, audio_path,
     data['video_name'] = video_name
     data['audio_path'] = audio_path
     
+    if facemodel == "pirender":
+        return data
+
     if input_yaw_list is not None:
         yaw_c_seq = gen_camera_pose(input_yaw_list, frame_num, batch_size)
         data['yaw_c_seq'] = torch.FloatTensor(yaw_c_seq)
@@ -97,35 +104,21 @@ def transform_semantic_target(coeff_3dmm, frame_index, semantic_radius):
     coeff_3dmm_g = coeff_3dmm[index, :]
     return coeff_3dmm_g.transpose(1,0)
 
+def apply_camera_angles(coefficients, pitch, yaw, roll):
+    for column, angles in enumerate((pitch, yaw, roll), start=64):
+        if angles is not None:
+            degrees = gen_camera_pose(angles, len(coefficients), 1)[0]
+            coefficients[:, column] = np.deg2rad(degrees)
+
+
 def gen_camera_pose(camera_degree_list, frame_num, batch_size):
 
-    new_degree_list = [] 
-    if len(camera_degree_list) == 1:
-        for _ in range(frame_num):
-            new_degree_list.append(camera_degree_list[0]) 
-        remainder = frame_num%batch_size
-        if remainder!=0:
-            for _ in range(batch_size-remainder):
-                new_degree_list.append(new_degree_list[-1])
-        new_degree_np = np.array(new_degree_list).reshape(batch_size, -1) 
-        return new_degree_np
-
-    degree_sum = 0.
-    for i, degree in enumerate(camera_degree_list[1:]):
-        degree_sum += abs(degree-camera_degree_list[i])
-    
-    degree_per_frame = degree_sum/(frame_num-1)
-    for i, degree in enumerate(camera_degree_list[1:]):
-        degree_last = camera_degree_list[i]
-        degree_step = degree_per_frame * abs(degree-degree_last)/(degree-degree_last)
-        new_degree_list =  new_degree_list + list(np.arange(degree_last, degree, degree_step))
-    if len(new_degree_list) > frame_num:
-        new_degree_list = new_degree_list[:frame_num]
-    elif len(new_degree_list) < frame_num:
-        for _ in range(frame_num-len(new_degree_list)):
-            new_degree_list.append(new_degree_list[-1])
-    print(len(new_degree_list))
-    print(frame_num)
+    # Interpolate along cumulative angular travel, skipping stationary segments.
+    angles = np.asarray(camera_degree_list, dtype=float)
+    distances = np.concatenate(([0.0], np.cumsum(np.abs(np.diff(angles)))))
+    moving = np.concatenate(([True], np.diff(distances) > 0))
+    positions = np.linspace(0, distances[-1], frame_num)
+    new_degree_list = np.interp(positions, distances[moving], angles[moving]).tolist()
 
     remainder = frame_num%batch_size
     if remainder!=0:

@@ -1,8 +1,15 @@
-from glob import glob
+import os
 import shutil
+import time
+
+os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'
+
 import torch
-from time import  strftime
-import os, sys, time
+import tempfile
+from src.utils.runtime import select_device
+from src.utils.videoio import prepare_audio
+from src.utils.result_path import output_path, publish_video
+import sys
 from argparse import ArgumentParser
 
 from src.utils.preprocess import CropAndExtract
@@ -15,10 +22,29 @@ from src.utils.init_path import init_path
 def main(args):
     #torch.backends.cudnn.enabled = False
 
+    target = output_path(args.result_dir, getattr(args, "result_name", None))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    work = tempfile.mkdtemp(prefix=target.stem + "-", dir=str(target.parent))
+    try:
+        render(args, work, target)
+    finally:
+        if not args.verbose:
+            shutil.rmtree(work)
+
+
+def render(args, save_dir, target):
+    profile = getattr(args, "profile", False)
+    start = previous = time.perf_counter()
+
+    def mark(stage):
+        nonlocal previous
+        if profile:
+            now = time.perf_counter()
+            print(f"[profile] {stage}: {now - previous:.3f}s (elapsed {now - start:.3f}s)")
+            previous = now
+
     pic_path = args.source_image
-    audio_path = args.driven_audio
-    save_dir = os.path.join(args.result_dir, strftime("%Y_%m_%d_%H.%M.%S"))
-    os.makedirs(save_dir, exist_ok=True)
+    audio_path = prepare_audio(args.driven_audio, save_dir)
     pose_style = args.pose_style
     device = args.device
     batch_size = args.batch_size
@@ -30,15 +56,20 @@ def main(args):
 
     current_root_path = os.path.split(sys.argv[0])[0]
 
-    sadtalker_paths = init_path(args.checkpoint_dir, os.path.join(current_root_path, 'src/config'), args.size, args.old_version, args.preprocess)
+    sadtalker_paths = init_path(args.checkpoint_dir, os.path.join(current_root_path, 'src/config'), args.size, args.old_version, args.preprocess, renderer=args.facerender)
 
     #init model
     preprocess_model = CropAndExtract(sadtalker_paths, device)
 
     audio_to_coeff = Audio2Coeff(sadtalker_paths,  device)
     
-    animate_from_coeff = AnimateFromCoeff(sadtalker_paths, device)
+    if args.facerender == "pirender":
+        from src.facerender.pirender_animate import PIRender
+        animate_from_coeff = PIRender(sadtalker_paths, device)
+    else:
+        animate_from_coeff = AnimateFromCoeff(sadtalker_paths, device, half=args.half)
 
+    mark("load models")
     #crop image and extract 3dmm from image
     first_frame_dir = os.path.join(save_dir, 'first_frame_dir')
     os.makedirs(first_frame_dir, exist_ok=True)
@@ -70,10 +101,16 @@ def main(args):
     else:
         ref_pose_coeff_path=None
 
+    mark("preprocess source and references")
     #audio2ceoff
+    del preprocess_model
     batch = get_data(first_coeff_path, audio_path, device, ref_eyeblink_coeff_path, still=args.still)
     coeff_path = audio_to_coeff.generate(batch, save_dir, pose_style, ref_pose_coeff_path)
 
+    del audio_to_coeff, batch
+    if str(device).startswith("mps"):
+        torch.mps.empty_cache()
+    mark("audio to coefficients")
     # 3dface render
     if args.face3dvis:
         from src.face3d.visualize import gen_composed_video
@@ -82,18 +119,17 @@ def main(args):
     #coeff2video
     data = get_facerender_data(coeff_path, crop_pic_path, first_coeff_path, audio_path, 
                                 batch_size, input_yaw_list, input_pitch_list, input_roll_list,
-                                expression_scale=args.expression_scale, still_mode=args.still, preprocess=args.preprocess, size=args.size)
+                                expression_scale=args.expression_scale, still_mode=args.still, preprocess=args.preprocess, size=args.size, facemodel=args.facerender)
     
+    mark("prepare renderer inputs")
     result = animate_from_coeff.generate(data, save_dir, pic_path, crop_info, \
                                 enhancer=args.enhancer, background_enhancer=args.background_enhancer, preprocess=args.preprocess, img_size=args.size)
     
-    shutil.move(result, save_dir+'.mp4')
-    print('The generated video is named:', save_dir+'.mp4')
+    publish_video(result, target)
+    mark("render, postprocess and save")
+    print('The generated video is named:', target)
 
-    if not args.verbose:
-        shutil.rmtree(save_dir)
 
-    
 if __name__ == '__main__':
 
     parser = ArgumentParser()  
@@ -101,12 +137,16 @@ if __name__ == '__main__':
     parser.add_argument("--source_image", default='./examples/source_image/full_body_1.png', help="path to source image")
     parser.add_argument("--ref_eyeblink", default=None, help="path to reference video providing eye blinking")
     parser.add_argument("--ref_pose", default=None, help="path to reference video providing pose")
-    parser.add_argument("--checkpoint_dir", default='./checkpoints', help="path to output")
+    parser.add_argument("--checkpoint_dir", default='./checkpoints', help="model checkpoint directory")
+    parser.add_argument("--result_name", help="MP4 filename inside result_dir (default: timestamp, no overwrite)")
     parser.add_argument("--result_dir", default='./results', help="path to output")
-    parser.add_argument("--pose_style", type=int, default=0,  help="input pose style from [0, 46)")
+    parser.add_argument("--pose_style", type=int, choices=range(46), metavar="0-45", default=0, help="pose style (0 to 45)")
+    parser.add_argument("--facerender", choices=["facevid2vid", "pirender"], default="facevid2vid")
+    parser.add_argument("--profile", action="store_true", help="Print wall-clock stage and elapsed times")
+    parser.add_argument("--half", action="store_true", help="Experimental mixed precision for FaceVid2Vid")
     parser.add_argument("--batch_size", type=int, default=2,  help="the batch size of facerender")
     parser.add_argument("--size", type=int, default=256,  help="the image size of the facerender")
-    parser.add_argument("--expression_scale", type=float, default=1.,  help="the batch size of facerender")
+    parser.add_argument("--expression_scale", type=float, default=1.,  help="A larger value will make the expression motion stronger.")
     parser.add_argument('--input_yaw', nargs='+', type=int, default=None, help="the input yaw degree of the user ")
     parser.add_argument('--input_pitch', nargs='+', type=int, default=None, help="the input pitch degree of the user")
     parser.add_argument('--input_roll', nargs='+', type=int, default=None, help="the input roll degree of the user")
@@ -136,10 +176,13 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
 
-    if torch.cuda.is_available() and not args.cpu:
-        args.device = "cuda"
-    else:
-        args.device = "cpu"
+    args.device = select_device(args.cpu)
+
+    if args.facerender == "pirender" and args.size not in (256, 512):
+        parser.error("PIRender supports --size 256 or 512")
+    if args.half and (args.facerender != "facevid2vid" or args.device == "cpu"):
+        parser.error("--half requires FaceVid2Vid on MPS or CUDA")
+    print(f"Using device: {args.device}")
 
     main(args)
 

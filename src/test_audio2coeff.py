@@ -5,7 +5,8 @@ from scipy.io import savemat, loadmat
 from yacs.config import CfgNode as CN
 from scipy.signal import savgol_filter
 
-import safetensors
+from src.utils.init_path import CheckpointError
+from src.utils.runtime import validate_pose_style
 import safetensors.torch 
 
 from src.audio2pose_models.audio2pose import Audio2Pose
@@ -46,8 +47,9 @@ class Audio2Coeff():
                 self.audio2pose_model.load_state_dict(load_x_from_safetensor(checkpoints, 'audio2pose'))
             else:
                 load_cpk(sadtalker_path['audio2pose_checkpoint'], model=self.audio2pose_model, device=device)
-        except:
-            raise Exception("Failed in loading audio2pose_checkpoint")
+        except Exception as exc:
+            path = sadtalker_path.get("checkpoint") or sadtalker_path.get("audio2pose_checkpoint")
+            raise CheckpointError(f"Cannot load audio2pose from {os.path.basename(path)}. Check the model version and file integrity.") from exc
 
         # load audio2exp_model
         netG = SimpleWrapperV2()
@@ -61,8 +63,9 @@ class Audio2Coeff():
                 netG.load_state_dict(load_x_from_safetensor(checkpoints, 'audio2exp'))
             else:
                 load_cpk(sadtalker_path['audio2exp_checkpoint'], model=netG, device=device)
-        except:
-            raise Exception("Failed in loading audio2exp_checkpoint")
+        except Exception as exc:
+            path = sadtalker_path.get("checkpoint") or sadtalker_path.get("audio2exp_checkpoint")
+            raise CheckpointError(f"Cannot load audio2exp from {os.path.basename(path)}. Check the model version and file integrity.") from exc
         self.audio2exp_model = Audio2Exp(netG, cfg_exp, device=device, prepare_training_loss=False)
         self.audio2exp_model = self.audio2exp_model.to(device)
         for param in self.audio2exp_model.parameters():
@@ -73,25 +76,23 @@ class Audio2Coeff():
 
     def generate(self, batch, coeff_save_dir, pose_style, ref_pose_coeff_path=None):
 
+        pose_style = validate_pose_style(pose_style, self.audio2pose_model.cfg.DATASET.NUM_CLASSES)
         with torch.no_grad():
             #test
             results_dict_exp= self.audio2exp_model.test(batch)
             exp_pred = results_dict_exp['exp_coeff_pred']                         #bs T 64
 
-            #for class_id in  range(1):
-            #class_id = 0#(i+10)%45
-            #class_id = random.randint(0,46)                                   #46 styles can be selected 
             batch['class'] = torch.LongTensor([pose_style]).to(self.device)
             results_dict_pose = self.audio2pose_model.test(batch) 
             pose_pred = results_dict_pose['pose_pred']                        #bs T 6
 
             pose_len = pose_pred.shape[1]
-            if pose_len<13: 
-                pose_len = int((pose_len-1)/2)*2+1
-                pose_pred = torch.Tensor(savgol_filter(np.array(pose_pred.cpu()), pose_len, 2, axis=1)).to(self.device)
-            else:
-                pose_pred = torch.Tensor(savgol_filter(np.array(pose_pred.cpu()), 13, 2, axis=1)).to(self.device) 
-            
+            # A quadratic fit needs at least three points.
+            if pose_len >= 3:
+                window = min(13, pose_len if pose_len % 2 else pose_len - 1)
+                smoothed = savgol_filter(pose_pred.cpu().numpy(), window, 2, axis=1)
+                pose_pred = torch.as_tensor(smoothed, device=self.device, dtype=pose_pred.dtype)
+
             coeffs_pred = torch.cat((exp_pred, pose_pred), dim=-1)            #bs T 70
 
             coeffs_pred_numpy = coeffs_pred[0].clone().detach().cpu().numpy() 

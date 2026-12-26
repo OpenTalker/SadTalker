@@ -89,7 +89,10 @@ class CropAndExtract():
                 if source_image_flag:
                     break
 
-        x_full_frames= [cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)  for frame in full_frames] 
+            video_stream.release()
+        if not full_frames or full_frames[0] is None:
+            raise ValueError("No readable frames in the input image or video.")
+        x_full_frames = [cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) for frame in full_frames]
 
         #### crop images as the 
         if 'crop' in crop_or_resize.lower(): # default crop
@@ -100,7 +103,9 @@ class CropAndExtract():
             oy1, oy2, ox1, ox2 = cly+ly, cly+ry, clx+lx, clx+rx
             crop_info = ((ox2 - ox1, oy2 - oy1), crop, quad)
         elif 'full' in crop_or_resize.lower():
-            x_full_frames, crop, quad = self.propress.crop(x_full_frames, still=True if 'ext' in crop_or_resize.lower() else False, xsize=512)
+            x_full_frames, crop, quad = self.propress.crop(
+                x_full_frames, still='ext' in crop_or_resize.lower(), xsize=512,
+                allow_full_frame=source_image_flag and crop_or_resize.lower() == 'full')
             clx, cly, crx, cry = crop
             lx, ly, rx, ry = quad
             lx, ly, rx, ry = int(lx), int(ly), int(rx), int(ry)
@@ -110,10 +115,9 @@ class CropAndExtract():
             oy1, oy2, ox1, ox2 = 0, x_full_frames[0].shape[0], 0, x_full_frames[0].shape[1] 
             crop_info = ((ox2 - ox1, oy2 - oy1), None, None)
 
+        if any(frame.size == 0 for frame in x_full_frames):
+            raise ValueError("Empty face crop. Try a clear, centered portrait or reference video.")
         frames_pil = [Image.fromarray(cv2.resize(frame,(pic_size, pic_size))) for frame in x_full_frames]
-        if len(frames_pil) == 0:
-            print('No face is detected in the input file')
-            return None, None
 
         # save crop info
         for frame in frames_pil:
@@ -145,7 +149,7 @@ class CropAndExtract():
 
                 trans_params, im1, lm1, _ = align_img(frame, lm1, self.lm3d_std)
  
-                trans_params = np.array([float(item) for item in np.hsplit(trans_params, 5)]).astype(np.float32)
+                trans_params = np.array([item.item() for item in np.hsplit(trans_params, 5)]).astype(np.float32)
                 im_t = torch.tensor(np.array(im1)/255., dtype=torch.float32).permute(2, 0, 1).to(self.device).unsqueeze(0)
                 
                 with torch.no_grad():
