@@ -5,7 +5,7 @@ from gfpgan import GFPGANer
 
 from tqdm import tqdm
 
-from src.utils.videoio import load_video_to_cv2
+from contextlib import contextmanager
 
 import cv2
 
@@ -27,16 +27,37 @@ def enhancer_list(images, method='gfpgan', bg_upsampler='realesrgan'):
     gen = enhancer_generator_no_len(images, method=method, bg_upsampler=bg_upsampler)
     return list(gen)
 
+@contextmanager
+def closing_capture(path):
+    capture = cv2.VideoCapture(str(path))
+    try:
+        if not capture.isOpened():
+            raise OSError(f"Cannot open {path}")
+        yield capture
+    finally:
+        capture.release()
+
+
+def iter_rgb(path):
+    with closing_capture(path) as capture:
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            yield cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+
 def enhancer_generator_with_len(images, method='gfpgan', bg_upsampler='realesrgan'):
     """ Provide a generator with a __len__ method so that it can passed to functions that
     call len()"""
 
-    if os.path.isfile(images): # handle video to images
-        # TODO: Create a generator version of load_video_to_cv2
-        images = load_video_to_cv2(images)
-
+    if isinstance(images, (str, os.PathLike)):
+        with closing_capture(images) as capture:
+            length = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    else:
+        length = len(images)
     gen = enhancer_generator_no_len(images, method=method, bg_upsampler=bg_upsampler)
-    gen_with_len = GeneratorWithLen(gen, len(images))
+    gen_with_len = GeneratorWithLen(gen, length)
     return gen_with_len
 
 def enhancer_generator_no_len(images, method='gfpgan', bg_upsampler='realesrgan'):
@@ -45,8 +66,8 @@ def enhancer_generator_no_len(images, method='gfpgan', bg_upsampler='realesrgan'
     the enhancer function. """
 
     print('face enhancer....')
-    if not isinstance(images, list) and os.path.isfile(images): # handle video to images
-        images = load_video_to_cv2(images)
+    if isinstance(images, (str, os.PathLike)):
+        images = iter_rgb(images)
 
     # ------------------------ set up GFPGAN restorer ------------------------
     if  method == 'gfpgan':
@@ -108,9 +129,9 @@ def enhancer_generator_no_len(images, method='gfpgan', bg_upsampler='realesrgan'
         bg_upsampler=bg_upsampler)
 
     # ------------------------ restore ------------------------
-    for idx in tqdm(range(len(images)), 'Face Enhancer:'):
+    for image in tqdm(images, 'Face Enhancer:'):
         
-        img = cv2.cvtColor(images[idx], cv2.COLOR_RGB2BGR)
+        img = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
         
         # restore faces and background if necessary
         cropped_faces, restored_faces, r_img = restorer.enhance(

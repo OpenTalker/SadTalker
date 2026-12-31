@@ -13,7 +13,8 @@ yacs==0.1.8
 pyyaml  
 joblib==1.1.0
 scikit-image==0.19.3
-basicsr==1.4.2
+# BasicSR after the torchvision functional_tensor fix (upstream #650).
+basicsr @ https://github.com/XPixelGroup/BasicSR/archive/8d56e3a045f9fb3e1d8872f92ee4a4f07f886b0a.zip#sha256=06fb24dd8d4debc9cf9d502a9eb81164018911c8d82b30662e179583761613f0
 facexlib==0.3.0
 trimesh==3.9.20
 gradio

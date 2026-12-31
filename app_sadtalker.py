@@ -1,6 +1,9 @@
+from importlib.util import find_spec
 import os, sys
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 import gradio as gr
-from src.gradio_demo import SadTalker  
+from src.gradio_demo import SadTalker
+from src.utils.init_path import CheckpointError
 
 
 try:
@@ -32,25 +35,31 @@ def sadtalker_demo(checkpoint_path='checkpoints', config_path='src/config', warp
                     <a style='font-size:18px;color: #efefef' href='https://sadtalker.github.io'>Homepage</a>  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; \
                      <a style='font-size:18px;color: #efefef' href='https://github.com/Winfredy/SadTalker'> Github </div>")
         
-        with gr.Row().style(equal_height=False):
+        with gr.Row(equal_height=False):
             with gr.Column(variant='panel'):
                 with gr.Tabs(elem_id="sadtalker_source_image"):
                     with gr.TabItem('Upload image'):
                         with gr.Row():
-                            source_image = gr.Image(label="Source image", source="upload", type="filepath", elem_id="img2img_image").style(width=512)
+                            source_image = gr.Image(label="Source image", sources=["upload"], type="filepath", elem_id="img2img_image", width=512)
 
                 with gr.Tabs(elem_id="sadtalker_driven_audio"):
                     with gr.TabItem('Upload OR TTS'):
                         with gr.Column(variant='panel'):
-                            driven_audio = gr.Audio(label="Input audio", source="upload", type="filepath")
+                            driven_audio = gr.Audio(label="Input audio", sources=["upload"], type="filepath")
 
-                        if sys.platform != 'win32' and not in_webui: 
+                        if sys.platform != 'win32' and not in_webui and find_spec('TTS') is not None:
                             from src.utils.text2speech import TTSTalker
                             tts_talker = TTSTalker()
                             with gr.Column(variant='panel'):
                                 input_text = gr.Textbox(label="Generating audio from text", lines=5, placeholder="please enter some text here, we genreate the audio from text using @Coqui.ai TTS.")
+                                reference = gr.Audio(label="Optional TTS reference (use a voice you have permission to use)",
+                                                     sources=["upload"], type="filepath")
+
+                                def synthesize(text, recording):
+                                    return tts_talker.test(text, reference_audio=recording)
+
                                 tts = gr.Button('Generate audio',elem_id="sadtalker_audio_generate", variant='primary')
-                                tts.click(fn=tts_talker.test, inputs=[input_text], outputs=[driven_audio])
+                                tts.click(fn=synthesize, inputs=[input_text, reference], outputs=[driven_audio])
                             
             with gr.Column(variant='panel'): 
                 with gr.Tabs(elem_id="sadtalker_checkbox"):
@@ -59,45 +68,40 @@ def sadtalker_demo(checkpoint_path='checkpoints', config_path='src/config', warp
                         with gr.Column(variant='panel'):
                             # width = gr.Slider(minimum=64, elem_id="img2img_width", maximum=2048, step=8, label="Manually Crop Width", value=512) # img2img_width
                             # height = gr.Slider(minimum=64, elem_id="img2img_height", maximum=2048, step=8, label="Manually Crop Height", value=512) # img2img_width
-                            pose_style = gr.Slider(minimum=0, maximum=46, step=1, label="Pose style", value=0) # 
+                            pose_style = gr.Slider(minimum=0, maximum=45, step=1, label="Pose style", value=0)
                             size_of_image = gr.Radio([256, 512], value=256, label='face model resolution', info="use 256/512 model?") # 
                             preprocess_type = gr.Radio(['crop', 'resize','full', 'extcrop', 'extfull'], value='crop', label='preprocess', info="How to handle input image?")
                             is_still_mode = gr.Checkbox(label="Still Mode (fewer head motion, works with preprocess `full`)")
                             batch_size = gr.Slider(label="batch size in generation", step=1, maximum=10, value=2)
                             enhancer = gr.Checkbox(label="GFPGAN as Face enhancer")
+                            with gr.Accordion("Reference motion (optional)", open=False):
+                                motion_video = gr.Video(label="Reference video")
+                                motion_mode = gr.Radio(["pose", "blink", "pose+blink"],
+                                                       value="pose", label="Use reference for")
                             submit = gr.Button('Generate', elem_id="sadtalker_generate", variant='primary')
                             
                 with gr.Tabs(elem_id="sadtalker_genearted"):
-                        gen_video = gr.Video(label="Generated video", format="mp4").style(width=256)
+                        gen_video = gr.Video(label="Generated video", width=256)
 
-        if warpfn:
-            submit.click(
-                        fn=warpfn(sad_talker.test), 
-                        inputs=[source_image,
-                                driven_audio,
-                                preprocess_type,
-                                is_still_mode,
-                                enhancer,
-                                batch_size,                            
-                                size_of_image,
-                                pose_style
-                                ], 
-                        outputs=[gen_video]
-                        )
-        else:
-            submit.click(
-                        fn=sad_talker.test, 
-                        inputs=[source_image,
-                                driven_audio,
-                                preprocess_type,
-                                is_still_mode,
-                                enhancer,
-                                batch_size,                            
-                                size_of_image,
-                                pose_style
-                                ], 
-                        outputs=[gen_video]
-                        )
+        def test(source_image, driven_audio, preprocess, still_mode, use_enhancer,
+                 batch_size, size, pose_style, ref_video=None, ref_info="pose"):
+            try:
+                video = sad_talker.test(source_image, driven_audio, preprocess, still_mode,
+                                       use_enhancer, batch_size, size, pose_style,
+                                       use_ref_video=bool(ref_video), ref_video=ref_video,
+                                       ref_info=ref_info)
+                # Gradio interprets '#' in internal filenames as a URL fragment.
+                # Each generation has its own UUID directory.
+                result = os.path.join(os.path.dirname(video), "result.mp4")
+                os.rename(video, result)
+                return result
+            except (CheckpointError, ValueError) as exc:
+                raise gr.Error(str(exc)) from exc
+
+        submit.click(fn=warpfn(test) if warpfn else test,
+                     inputs=[source_image, driven_audio, preprocess_type, is_still_mode,
+                             enhancer, batch_size, size_of_image, pose_style, motion_video, motion_mode],
+                     outputs=[gen_video])
 
     return sadtalker_interface
  

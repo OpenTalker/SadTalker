@@ -15,7 +15,8 @@ def save_wav(wav, path, sr):
     wavfile.write(path, sr, wav.astype(np.int16))
 
 def save_wavenet_wav(wav, path, sr):
-    librosa.output.write_wav(path, wav, sr=sr)
+    import soundfile as sf
+    sf.write(path, wav, sr, subtype="FLOAT")
 
 def preemphasis(wav, k, preemphasize=True):
     if preemphasize:

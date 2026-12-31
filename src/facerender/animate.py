@@ -9,7 +9,7 @@ import safetensors.torch
 warnings.filterwarnings('ignore')
 
 
-import imageio
+import imageio.v2 as imageio
 import torch
 import torchvision
 
@@ -20,7 +20,7 @@ from src.facerender.modules.generator import OcclusionAwareGenerator, OcclusionA
 from src.facerender.modules.make_animation import make_animation 
 
 from pydub import AudioSegment 
-from src.utils.face_enhancer import enhancer_generator_with_len, enhancer_list
+from src.utils.face_enhancer import enhancer_generator_no_len
 from src.utils.paste_pic import paste_pic
 from src.utils.videoio import save_video_with_watermark
 
@@ -30,9 +30,28 @@ try:
 except:
     in_webui = False
 
+def chronological(tensor):
+    """Repack batch-major timelines so each inference step emits adjacent frames."""
+    batch, steps = tensor.shape[:2]
+    return tensor.reshape(steps, batch, *tensor.shape[2:]).transpose(0, 1)
+
+
+def write_batch(writer, batch, remaining, original_size, img_size):
+    frames = batch[:remaining].detach().float().cpu().numpy()
+    if not np.isfinite(frames).all():
+        raise FloatingPointError("Non-finite frames detected. Retry with full precision.")
+    for frame in frames:
+        image = img_as_ubyte(frame.transpose(1, 2, 0))
+        if original_size:
+            height = int(img_size * original_size[1] / original_size[0])
+            image = cv2.resize(image, (img_size, height))
+        writer.append_data(image)
+    return len(frames)
+
+
 class AnimateFromCoeff():
 
-    def __init__(self, sadtalker_path, device):
+    def __init__(self, sadtalker_path, device, half=False):
 
         with open(sadtalker_path['facerender_yaml']) as f:
             config = yaml.safe_load(f)
@@ -80,9 +99,10 @@ class AnimateFromCoeff():
         self.generator.eval()
         self.he_estimator.eval()
         self.mapping.eval()
-         
+
         self.device = device
-    
+        self.half = half
+
     def load_cpk_facevid2vid_safetensor(self, checkpoint_path, generator=None, 
                         kp_detector=None, he_estimator=None,  
                         device="cpu"):
@@ -107,7 +127,7 @@ class AnimateFromCoeff():
                 if 'he_estimator' in k:
                     x_generator[k.replace('he_estimator.', '')] = v
             he_estimator.load_state_dict(x_generator)
-        
+
         return None
 
     def load_cpk_facevid2vid(self, checkpoint_path, generator=None, discriminator=None, 
@@ -139,7 +159,7 @@ class AnimateFromCoeff():
             optimizer_he_estimator.load_state_dict(checkpoint['optimizer_he_estimator'])
 
         return checkpoint['epoch']
-    
+
     def load_cpk_mapping(self, checkpoint_path, mapping=None, discriminator=None,
                  optimizer_mapping=None, optimizer_discriminator=None, device='cpu'):
         checkpoint = torch.load(checkpoint_path,  map_location=torch.device(device))
@@ -154,14 +174,7 @@ class AnimateFromCoeff():
 
         return checkpoint['epoch']
 
-    def generate(self, x, video_save_dir, pic_path, crop_info, enhancer=None, background_enhancer=None, preprocess='crop', img_size=256):
-
-        source_image=x['source_image'].type(torch.FloatTensor)
-        source_semantics=x['source_semantics'].type(torch.FloatTensor)
-        target_semantics=x['target_semantics_list'].type(torch.FloatTensor) 
-        source_image=source_image.to(self.device)
-        source_semantics=source_semantics.to(self.device)
-        target_semantics=target_semantics.to(self.device)
+    def predict(self, x, source_image, source_semantics, target_semantics, emit=None):
         if 'yaw_c_seq' in x:
             yaw_c_seq = x['yaw_c_seq'].type(torch.FloatTensor)
             yaw_c_seq = x['yaw_c_seq'].to(self.device)
@@ -178,35 +191,39 @@ class AnimateFromCoeff():
         else:
             roll_c_seq = None
 
-        frame_num = x['frame_num']
-
         predictions_video = make_animation(source_image, source_semantics, target_semantics,
                                         self.generator, self.kp_extractor, self.he_estimator, self.mapping, 
-                                        yaw_c_seq, pitch_c_seq, roll_c_seq, use_exp = True)
+                                        yaw_c_seq, pitch_c_seq, roll_c_seq, use_exp = True, use_half=self.half, emit=emit)
+        return predictions_video
 
-        predictions_video = predictions_video.reshape((-1,)+predictions_video.shape[2:])
-        predictions_video = predictions_video[:frame_num]
+    def generate(self, x, video_save_dir, pic_path, crop_info, enhancer=None, background_enhancer=None, preprocess='crop', img_size=256):
 
-        video = []
-        for idx in range(predictions_video.shape[0]):
-            image = predictions_video[idx]
-            image = np.transpose(image.data.cpu().numpy(), [1, 2, 0]).astype(np.float32)
-            video.append(image)
-        result = img_as_ubyte(video)
+        source_image=x['source_image'].type(torch.FloatTensor)
+        source_semantics=x['source_semantics'].type(torch.FloatTensor)
+        target_semantics=x['target_semantics_list'].type(torch.FloatTensor)
+        source_image=source_image.to(self.device)
+        source_semantics=source_semantics.to(self.device)
+        target_semantics=target_semantics.to(self.device)
+        frame_num = x['frame_num']
+        x = dict(x)
+        for key in ('yaw_c_seq', 'pitch_c_seq', 'roll_c_seq'):
+            if key in x:
+                x[key] = chronological(x[key])
+        video_name = x['video_name'] + '.mp4'
+        path = os.path.join(video_save_dir, 'temp_' + video_name)
+        written = 0
+        with imageio.get_writer(path, format="FFMPEG", fps=25) as writer:
+            def emit(batch):
+                nonlocal written
+                written += write_batch(writer, batch, frame_num - written, crop_info[0], img_size)
 
-        ### the generated video is 256x256, so we keep the aspect ratio, 
-        original_size = crop_info[0]
-        if original_size:
-            result = [ cv2.resize(result_i,(img_size, int(img_size * original_size[1]/original_size[0]) )) for result_i in result ]
-        
-        video_name = x['video_name']  + '.mp4'
-        path = os.path.join(video_save_dir, 'temp_'+video_name)
-        
-        imageio.mimsave(path, result,  fps=float(25))
+            self.predict(x, source_image, source_semantics, chronological(target_semantics), emit=emit)
+        if written != frame_num:
+            raise RuntimeError(f"Rendered {written} frames, expected {frame_num}")
 
         av_path = os.path.join(video_save_dir, video_name)
         return_path = av_path 
-        
+
         audio_path =  x['audio_path'] 
         audio_name = os.path.splitext(os.path.split(audio_path)[-1])[0]
         new_audio_path = os.path.join(video_save_dir, audio_name+'.wav')
@@ -239,13 +256,12 @@ class AnimateFromCoeff():
             av_path_enhancer = os.path.join(video_save_dir, video_name_enhancer) 
             return_path = av_path_enhancer
 
-            try:
-                enhanced_images_gen_with_len = enhancer_generator_with_len(full_video_path, method=enhancer, bg_upsampler=background_enhancer)
-                imageio.mimsave(enhanced_path, enhanced_images_gen_with_len, fps=float(25))
-            except:
-                enhanced_images_gen_with_len = enhancer_list(full_video_path, method=enhancer, bg_upsampler=background_enhancer)
-                imageio.mimsave(enhanced_path, enhanced_images_gen_with_len, fps=float(25))
-            
+            frames = enhancer_generator_no_len(full_video_path, method=enhancer,
+                                               bg_upsampler=background_enhancer)
+            with imageio.get_writer(enhanced_path, format="FFMPEG", fps=25) as writer:
+                for frame in frames:
+                    writer.append_data(frame)
+
             save_video_with_watermark(enhanced_path, new_audio_path, av_path_enhancer, watermark= False)
             print(f'The generated video is named {video_save_dir}/{video_name_enhancer}')
             os.remove(enhanced_path)
@@ -254,4 +270,3 @@ class AnimateFromCoeff():
         os.remove(new_audio_path)
 
         return return_path
-

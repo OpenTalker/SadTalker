@@ -18,6 +18,8 @@ def parse_audio_length(audio_length, sr, fps):
     bit_per_frames = sr / fps
 
     num_frames = int(audio_length / bit_per_frames)
+    if num_frames < 1:
+        raise ValueError(f"Audio must contain at least one video frame ({1 / fps:.3f} seconds).")
     audio_length = int(num_frames * bit_per_frames)
 
     return audio_length, num_frames
@@ -36,7 +38,7 @@ def generate_blink_seq(num_frames):
 
 def generate_blink_seq_randomly(num_frames):
     ratio = np.zeros((num_frames,1))
-    if num_frames<=20:
+    if num_frames < 22:  # The first blink needs a non-empty range starting at 10.
         return ratio
     frame_id = 0
     while frame_id in range(num_frames):
@@ -59,6 +61,8 @@ def get_data(first_coeff_path, audio_path, device, ref_eyeblink_coeff_path, stil
     
     if idlemode:
         num_frames = int(length_of_audio * 25)
+        if num_frames < 1:
+            raise ValueError("Idle duration must cover at least one video frame.")
         indiv_mels = np.zeros((num_frames, 80, 16))
     else:
         wav = audio.load_wav(audio_path, 16000) 

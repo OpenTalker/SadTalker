@@ -58,6 +58,7 @@
 
 The previous changelog can be found [here](docs/changlelog.md).
 
+- __[2026.12.24]__: Fixed several bugs and resolved dependency issues.
 - __[2023.06.12]__: Added more new features in WebUI extension, see the discussion [here](https://github.com/OpenTalker/SadTalker/discussions/386).
 
 - __[2023.06.05]__: Released a new 512x512px (beta) face model. Fixed some bugs and improve the performance.

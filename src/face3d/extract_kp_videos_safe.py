@@ -62,38 +62,25 @@ class KeypointExtractor():
                     keypoints.append(current_kp[None])
 
             keypoints = np.concatenate(keypoints, 0)
-            np.savetxt(os.path.splitext(name)[0]+'.txt', keypoints.reshape(-1))
+            if name is not None:
+                np.savetxt(os.path.splitext(name)[0]+'.txt', keypoints.reshape(-1))
             return keypoints
         else:
-            while True:
-                try:
-                    with torch.no_grad():
-                        # face detection -> face alignment.
-                        img = np.array(images)
-                        bboxes = self.det_net.detect_faces(images, 0.97)
-                        
-                        bboxes = bboxes[0]
-                        img = img[int(bboxes[1]):int(bboxes[3]), int(bboxes[0]):int(bboxes[2]), :]
-
-                        keypoints = landmark_98_to_68(self.detector.get_landmarks(img)) # [0]
-
-                        #### keypoints to the original location
-                        keypoints[:,0] += int(bboxes[0])
-                        keypoints[:,1] += int(bboxes[1])
-
-                        break
-                except RuntimeError as e:
-                    if str(e).startswith('CUDA'):
-                        print("Warning: out of memory, sleep for 1s")
-                        time.sleep(1)
+            with torch.no_grad():
+                img = np.array(images)
+                boxes = self.det_net.detect_faces(images, 0.97)
+                if boxes is None or len(boxes) == 0:
+                    keypoints = np.full((68, 2), -1.0)
+                else:
+                    x0, y0, x1, y1 = (max(0, int(v)) for v in boxes[0][:4])
+                    crop = img[y0:y1, x0:x1, :]
+                    points = self.detector.get_landmarks(crop) if crop.size else None
+                    if points is None or len(points) == 0:
+                        keypoints = np.full((68, 2), -1.0)
                     else:
-                        print(e)
-                        break    
-                except TypeError:
-                    print('No face detected in this image')
-                    shape = [68, 2]
-                    keypoints = -1. * np.ones(shape)                    
-                    break
+                        keypoints = landmark_98_to_68(points)
+                        keypoints[:, 0] += x0
+                        keypoints[:, 1] += y0
             if name is not None:
                 np.savetxt(os.path.splitext(name)[0]+'.txt', keypoints.reshape(-1))
             return keypoints

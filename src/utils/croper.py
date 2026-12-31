@@ -1,4 +1,5 @@
 import os
+import logging
 import cv2
 import time
 import glob
@@ -27,17 +28,20 @@ class Preprocesser:
         with torch.no_grad():
             dets = self.predictor.det_net.detect_faces(img_np, 0.97)
 
-        if len(dets) == 0:
+        if dets is None or len(dets) == 0:
             return None
         det = dets[0]
 
-        img = img_np[int(det[1]):int(det[3]), int(det[0]):int(det[2]), :]
-        lm = landmark_98_to_68(self.predictor.detector.get_landmarks(img)) # [0]
-
-        #### keypoints to the original location
-        lm[:,0] += int(det[0])
-        lm[:,1] += int(det[1])
-
+        x0, y0, x1, y1 = (max(0, int(v)) for v in det[:4])
+        img = img_np[y0:y1, x0:x1]
+        if not img.size:
+            return None
+        points = self.predictor.detector.get_landmarks(img)
+        if points is None or len(points) == 0:
+            return None
+        lm = landmark_98_to_68(points)
+        lm[:, 0] += x0
+        lm[:, 1] += y0
         return lm
 
     def align_face(self, img, lm, output_size=1024):
@@ -79,7 +83,7 @@ class Preprocesser:
         shrink = int(np.floor(qsize / output_size * 0.5))
         if shrink > 1:
             rsize = (int(np.rint(float(img.size[0]) / shrink)), int(np.rint(float(img.size[1]) / shrink)))
-            img = img.resize(rsize, Image.ANTIALIAS)
+            img = img.resize(rsize, Image.LANCZOS)
             quad /= shrink
             qsize /= shrink
         else:
@@ -123,12 +127,17 @@ class Preprocesser:
         # Save aligned image.
         return rsize, crop, [lx, ly, rx, ry]
     
-    def crop(self, img_np_list, still=False, xsize=512):    # first frame for all video
+    def crop(self, img_np_list, still=False, xsize=512, allow_full_frame=False):    # first frame for all video
         img_np = img_np_list[0]
         lm = self.get_landmark(img_np)
 
-        if lm is None:
-            raise 'can not detect the landmark from source image'
+        if lm is None or len(lm) == 0:
+            if not allow_full_frame:
+                raise RuntimeError("No facial landmarks detected. Try a clear, centered portrait.")
+            logging.getLogger(__name__).warning(
+                "No facial landmarks detected. Using the full source frame; results may be distorted.")
+            height, width = img_np.shape[:2]
+            return img_np_list, (0, 0, width, height), (0, 0, width, height)
         rsize, crop, quad = self.align_face(img=Image.fromarray(img_np), lm=lm, output_size=xsize)
         clx, cly, crx, cry = crop
         lx, ly, rx, ry = quad
